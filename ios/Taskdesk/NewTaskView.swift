@@ -223,7 +223,7 @@ struct SettingsView: View {
     @ObservedObject private var push = Push.shared
     @State private var testResult: String?
     /// Usage limits across Claude accounts and other providers (it lived in the list's toolbar; it is looked at rarely).
-    @State private var showUsage = false
+    @State private var showUsage = UserDefaults.standard.string(forKey: "demoUsage") != nil // `-demoUsage cost` (screenshots)
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
