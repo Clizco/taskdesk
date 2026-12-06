@@ -188,7 +188,6 @@ cat > "$DATA/events/demo-archived-todo.jsonl" <<JSON
 {"id":"a1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Get the invoice from the supplier."}
 {"id":"a2","at":$((NOW - 100000)),"kind":"done","summary":"Downloaded the invoice.","links":[],"todos":[{"text":"Forward the invoice to accounting","done":false}],"nextSteps":[]}
 JSON
-<<<<<<< HEAD
 # A message with two images named in its text ("[image #n]", web/imagerefs.ts): the chips with their thumbnails.
 mkdir -p "$DATA/uploads/demo"
 python3 - "$DATA/uploads/demo" <<'PY'
@@ -203,7 +202,6 @@ PY
 tasks_add='{"id":"demo-imgref","title":"Fix the signup layout","cwd":"'"$HOME"'/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":'$NOW',"updatedAt":'$((NOW - 9990))',"queue":[],"lastMode":"continue"}'
 python3 -c 'import json,sys; p=sys.argv[1]; t=json.load(open(p)); t.append(json.loads(sys.argv[2])); json.dump(t, open(p, "w"))' "$DATA/tasks.json" "$tasks_add"
 python3 -c 'import json,sys; d=sys.argv[1]; print(json.dumps({"id":"r1","at":int(sys.argv[2]),"kind":"user","by":"person","text":"The button in [image #1] is cut off, and on the phone [image #2] the form is too wide.\n\nAttached files (open them with the Read tool):\n- "+d+"/signup.png (image #1)\n- "+d+"/mobile.png (image #2)"}))' "$DATA/uploads/demo" $((NOW - 60000)) > "$DATA/events/demo-imgref.jsonl"
-=======
 # SHOTS_ONLY=usage: a week of made-up usage rows (Settings › Usage › Cost) and one plan set by hand.
 if [ "${SHOTS_ONLY:-}" = usage ]; then
   mkdir -p "$DATA/usage"
@@ -221,7 +219,6 @@ if [ "${SHOTS_ONLY:-}" = usage ]; then
       fs.writeFileSync(dir + "/" + new Date(now - d * 86400000).toISOString().slice(0, 10) + ".jsonl", rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
     }' "$DATA/usage" "$NOW"
 fi
->>>>>>> 3fbb6ce (Usage shots: SHOTS_ONLY=usage with a week of sample usage, -demoUsage opens Settings › Usage › Cost)
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
