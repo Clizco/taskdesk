@@ -238,7 +238,7 @@ private fun FeeRow(f: UsageSummary.Fee, s: UsageSummary) {
             "manual" -> {
                 Text("set by hand · may have changed", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.danger,
                     modifier = Modifier.background(p.danger.copy(alpha = 0.1f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
-                val who = f.setBy?.let { id -> " by " + (s.people.firstOrNull { it.id == id }?.label ?: id) } ?: ""
+                val who = f.setBy?.takeIf { it.isNotEmpty() }?.let { id -> " by " + (s.people.firstOrNull { it.id == id }?.label ?: id) } ?: ""
                 val on = f.setAt?.let { " on " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it.toLong())) } ?: ""
                 Text("Set by hand$who$on. Anthropic doesn't say which plan this account has, so it may have changed since.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }

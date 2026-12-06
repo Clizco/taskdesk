@@ -356,7 +356,7 @@ private struct Subscriptions: View {
                         Text("set by hand · may have changed").font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7).frame(minHeight: 18)
                             .background(Palette.dangerSoft, in: Capsule()).foregroundStyle(Palette.danger)
-                        Text("Set by hand\(f.setBy.map { " by \(name($0) ?? $0)" } ?? "")\(f.setAt.map { " on \(Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .omitted))" } ?? ""). Anthropic doesn't say which plan this account has, so it may have changed since.")
+                        Text("Set by hand\(f.setBy.flatMap { $0.isEmpty ? nil : " by \(name($0) ?? $0)" } ?? "")\(f.setAt.map { " on \(Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .omitted))" } ?? ""). Anthropic doesn't say which plan this account has, so it may have changed since.")
                             .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                     } else if f.source == "api" {
                         Text("Anthropic says this account is on this plan.").font(.caption).foregroundStyle(Palette.inkFaint)
