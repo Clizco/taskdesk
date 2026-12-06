@@ -237,6 +237,9 @@ export function allowed(method: string, parts: string[]): boolean {
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'providers' && parts.length === 2) return method === 'GET';
+  // Settings › Usage: where the Claude capacity went and what was paid (routes/usage.ts; admins see everyone, others
+  // their own tasks). Read only: picking an account's plan (POST /api/usage/plan) stays on the web.
+  if (parts[1] === 'usage' && parts.length === 2) return method === 'GET';
   // The models of every provider (ids and labels only): the model picker of a new task and of a task.
   if (parts[1] === 'models' && parts.length === 2) return method === 'GET';
   // The limit row of a task (pending 'limit'): put an account first ("Switch account") and, for a login Claude

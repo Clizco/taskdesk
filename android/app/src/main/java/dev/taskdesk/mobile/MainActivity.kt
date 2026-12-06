@@ -161,7 +161,8 @@ class MainActivity : ComponentActivity() {
                         }
                         sub != null -> {
                             BackHandler { subpage.value = null }
-                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
+                            if (sub == "usage") dev.taskdesk.mobile.ui.UsageScreen(Api(pairing!!), onOpenTask = { id -> subpage.value = null; store.setTab(Store.Tab.TASKS); store.open(id) }) { subpage.value = null }
+                            else if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
                         newTask -> {
@@ -257,6 +258,7 @@ class MainActivity : ComponentActivity() {
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
+                                            cost = { subpage.value = "usage" },
                                         ),
                                         bugReports = bugReports,
                                     )
@@ -340,6 +342,8 @@ class MainActivity : ComponentActivity() {
                 store.vault.refresh()
                 intent.getStringExtra(EXTRA_GRANT)?.let { g -> store.vault.showGrant(g) }
             }
+            // Settings › Usage › Cost (`--es open usage`: screenshots, a link to it).
+            "usage" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "usage" }
         }
     }
 

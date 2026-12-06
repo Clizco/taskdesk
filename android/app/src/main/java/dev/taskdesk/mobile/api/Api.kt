@@ -98,6 +98,8 @@ class Api(private val pairing: Pairing) {
     /** `refresh`: the server asks Claude for every account's numbers now instead of showing the last ones (Refresh). */
     suspend fun accounts(refresh: Boolean = false): List<AccountUsage> =
         json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))
+    /** Settings › Usage (read only); slow client: the server may ask Anthropic for each account's plan first. */
+    suspend fun usage(days: Int): UsageSummary = json.decodeFromString(UsageSummary.serializer(), sendRaw("/api/usage?days=$days", "GET", null, slow = true))
     suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
 
     suspend fun todos(): TodosPage = json.decodeFromString(TodosPage.serializer(), send("/api/todos"))

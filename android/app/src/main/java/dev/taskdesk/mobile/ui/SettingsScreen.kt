@@ -54,6 +54,8 @@ class SettingsActions(
     val openTask: (String) -> Unit = {},
     val protected: (() -> Unit)? = null,
     val computer: (() -> Unit)? = null,
+    /** Settings › Usage › Cost: the web's Usage page (UsageScreen). */
+    val cost: (() -> Unit)? = null,
 )
 
 /** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
@@ -90,6 +92,7 @@ fun SettingsScreen(
                     TextButton(onClick = actions.refreshUsage, enabled = !offline && !usageRefreshing, modifier = Modifier.padding(top = 16.dp, end = 8.dp)) { Text(if (usageRefreshing) "Checking…" else "Refresh") }
                 }
             }
+            actions.cost?.let { c -> item { NavRow("Cost", "Where the usage went: list price, what was actually paid with the Claude subscriptions, per person, kind, category, model and day, and the top tasks.", c) } }
             if (accounts.isEmpty() && providers.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
             items(accounts, key = { "a-" + (it.id ?: it.email) }) { a -> AccountRow(a) }
             items(providers.filter { it.kind != "claude" }, key = { "p-" + it.id }) { pr -> ProviderRow(pr) }

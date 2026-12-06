@@ -179,6 +179,70 @@ data class ChatEvent(
     val title: String get() = name ?: email
 }
 
+/** Settings › Usage (GET /api/usage, server/usagelog.ts `UsageSummary`; the web's type in web/api.ts): where the Claude
+ *  capacity went and what was paid, read only. Only the fields the page shows. */
+@Serializable data class UsageSummary(
+    val days: Int = 7,
+    val scope: String = "mine",
+    val total: Total = Total(),
+    val fees: List<Fee> = emptyList(),
+    val plans: Plans = Plans(),
+    val paid: List<UsageShare> = emptyList(),
+    val prices: Prices = Prices(),
+    val people: List<UsageShare> = emptyList(),
+    val kinds: List<UsageShare> = emptyList(),
+    val categories: List<UsageShare> = emptyList(),
+    val models: List<UsageShare> = emptyList(),
+    val daily: List<Day> = emptyList(),
+    val top: List<Top> = emptyList(),
+    val stats: Stats = Stats(),
+    val change: Change? = null,
+    val classifying: Boolean = false,
+) {
+    @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Int = 0)
+    /** A Claude account's plan: `source` "api" = Anthropic says so, "manual" = picked by hand on the web (may be out of date). */
+    @Serializable data class Fee(
+        val id: String = "",
+        val label: String = "",
+        val plan: String? = null,
+        val planName: String? = null,
+        val source: String? = null,
+        val setAt: Double? = null,
+        val setBy: String? = null,
+        val monthly: Double? = null,
+        val inPeriod: Double = 0.0,
+    )
+    @Serializable data class Plans(val fetched: Double? = null, val error: String? = null, val source: String = "claude.com/pricing")
+    @Serializable data class Prices(val fetched: Double = 0.0)
+    @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val paid: Double = 0.0, val byPerson: Map<String, Double> = emptyMap())
+    @Serializable data class Top(
+        val id: String = "",
+        val title: String = "",
+        val person: String? = null,
+        val category: String = "",
+        val cost: Double = 0.0,
+        val calls: Int = 0,
+        val avgContext: Double = 0.0,
+        val cacheHit: Double = 0.0,
+        val why: String = "",
+    )
+    @Serializable data class Stats(
+        val cacheHit: Double = 0.0,
+        val over400k: Double = 0.0,
+        val over400kCalls: Double = 0.0,
+        val opusShare: Double = 0.0,
+        val avgContext: Double = 0.0,
+        val contexts: List<Context> = emptyList(),
+        val parts: Parts? = null,
+        val night: Double? = null,
+    ) {
+        @Serializable data class Context(val label: String = "", val calls: Int = 0, val cost: Double = 0.0, val perCall: Double = 0.0)
+        @Serializable data class Parts(val input: Double = 0.0, val output: Double = 0.0, val cacheRead: Double = 0.0, val cacheWrite: Double = 0.0)
+    }
+    @Serializable data class Change(val at: Double = 0.0, val beforePerDay: Double = 0.0, val afterPerDay: Double = 0.0, val afterHours: Double = 0.0)
+}
+@Serializable data class UsageShare(val id: String = "", val label: String = "", val cost: Double = 0.0, val share: Double = 0.0, val calls: Int = 0)
+
 /** The person's own to-dos and groups (GET /api/todos, server/todos.ts). */
 @Serializable data class TodoGroup(val id: String = "", val name: String = "", val color: String = "")
 @Serializable data class OwnTodo(

@@ -607,6 +607,10 @@ struct API {
         struct Resp: Codable { var providers: [ProviderUsage] }
         return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
     }
+    /// Settings › Usage › Cost (GET /api/usage): where the Claude capacity went in the last `days` days, read only.
+    func usage(days: Int) async throws -> UsageSummary {
+        try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?days=\(days)", timeout: 30))
+    }
     /// The limit row: put this account first for new tasks (tasks that wait on a limit go on), or let Taskdesk sign a
     /// rejected login in again by itself (a "Claude account re-login" task; shared server only).
     func switchAccount(_ a: AccountUsage) async throws {

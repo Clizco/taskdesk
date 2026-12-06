@@ -147,6 +147,8 @@ struct ProviderUsage: Codable, Identifiable {
 struct UsageView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    /// Limits (this page) or Cost (UsageCostView: the web's Settings › Usage). `-demoUsage cost` opens Cost (screenshots).
+    @State private var part = UserDefaults.standard.string(forKey: "demoUsage") == "cost" ? "cost" : "limits"
     @State private var accounts: [AccountUsage]?
     @State private var providers: [ProviderUsage]?
     @State private var loadingProviders = false
@@ -163,6 +165,15 @@ struct UsageView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                Picker("Show", selection: $part) {
+                    Text("Limits").tag("limits")
+                    Text("Cost").tag("cost")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.top, 12)
+                if part == "cost" {
+                    UsageCostView().padding(16)
+                } else {
                 LazyVStack(spacing: 12) {
                     if let error {
                         Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
@@ -200,9 +211,10 @@ struct UsageView: View {
                     }
                 }
                 .padding(16)
+                }
             }
             .background(Palette.bg)
-            .refreshable { await load(refresh: true) }
+            .refreshable { if part == "limits" { await load(refresh: true) } }
             .task { await load(refresh: false) }
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)

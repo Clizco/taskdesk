@@ -110,6 +110,35 @@ object Demo {
         }
     }
 
+    /** Settings › Usage in the demo: a week of one person's made-up usage, one plan set by hand. */
+    private fun usage(now: Long): Map<String, Any?> {
+        fun share(id: String, label: String, cost: Double, total: Double, calls: Int) = mapOf("id" to id, "label" to label, "cost" to cost, "share" to cost / total, "calls" to calls)
+        val days = listOf(31.0, 44.5, 28.2, 52.9, 39.4, 61.3, 47.1)
+        val total = days.sum()
+        return mapOf(
+            "days" to 7, "scope" to "mine",
+            "total" to mapOf("cost" to total, "paid" to 46.67, "perUse" to 3.95, "subscriptions" to 42.72, "calls" to 4812),
+            "fees" to listOf(mapOf("id" to "claude", "label" to "Claude subscription", "plan" to "max20", "planName" to "Max 20x", "source" to "manual", "setAt" to now - 9 * 86_400_000L, "setBy" to "you", "monthly" to 200, "inPeriod" to 42.72)),
+            "plans" to mapOf("fetched" to now - 3 * 3_600_000L, "source" to "claude.com/pricing"),
+            "paid" to listOf(share("openrouter/kimi-k2", "Kimi K2 (OpenRouter)", 3.95, 3.95, 212)),
+            "prices" to mapOf("fetched" to now - 5 * 3_600_000L),
+            "people" to emptyList<Any>(),
+            "kinds" to listOf(share("task", "Task turns", 221.4, total, 3120), share("workflow", "Workflow runs", 61.0, total, 1290), share("subagent", "Subagents", 22.0, total, 402)),
+            "categories" to listOf(share("coding", "Coding", 172.1, total, 2400), share("ops", "Ops", 70.3, total, 1100), share("research", "Research", 40.0, total, 900), share("assistant", "Assistant", 22.0, total, 412)),
+            "models" to listOf(share("claude-opus-5-5", "Opus 5.5", 238.6, total, 2900), share("claude-sonnet-5-5", "Sonnet 5.5", 61.8, total, 1700), share("kimi", "Kimi K2", 3.95, total, 212)),
+            "daily" to days.mapIndexed { i, c -> mapOf("day" to java.time.LocalDate.now().minusDays((6 - i).toLong()).toString(), "cost" to c, "paid" to 6.67, "byPerson" to mapOf("you" to c)) },
+            "top" to listOf(
+                mapOf("id" to "t1", "title" to "Migrate the staging database", "category" to "ops", "cost" to 48.2, "calls" to 610, "avgContext" to 312_000, "cacheHit" to 0.91, "why" to "long session"),
+                mapOf("id" to "t2", "title" to "Fix the login redirect", "category" to "coding", "cost" to 31.7, "calls" to 402, "avgContext" to 188_000, "cacheHit" to 0.94, "why" to "many calls"),
+                mapOf("id" to "t3", "title" to "Inbox cleanup 3x daily", "category" to "assistant", "cost" to 12.4, "calls" to 260, "avgContext" to 64_000, "cacheHit" to 0.72, "why" to "workflow runs"),
+            ),
+            "stats" to mapOf("cacheHit" to 0.89, "over400k" to 0.18, "over400kCalls" to 0.07, "opusShare" to 0.78, "avgContext" to 142_000,
+                "contexts" to listOf(mapOf("label" to "under 100k", "calls" to 2600, "cost" to 70.0, "perCall" to 0.03), mapOf("label" to "100k–400k", "calls" to 1870, "cost" to 180.0, "perCall" to 0.10), mapOf("label" to "over 400k", "calls" to 342, "cost" to 54.4, "perCall" to 0.16)),
+                "parts" to mapOf("input" to 12.0, "output" to 48.0, "cacheRead" to 171.0, "cacheWrite" to 73.4), "night" to 0.12),
+            "change" to null, "classifying" to false,
+        )
+    }
+
     /** Start the demo again from its sample tasks (each time it is opened). */
     fun reset() { synchronized(this) { state = State(System.currentTimeMillis()) } }
 
@@ -133,6 +162,7 @@ object Demo {
                 url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true,
                     "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
+                url == "/api/usage" -> encode(usage(now))
                 url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
                 url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "server", "name" to "This server", "default" to false)))
                 p.size == 4 && p[1] == "tasks" && p[3] == "events" -> encode(s.events[p[2]] ?: emptyList<Any>())
