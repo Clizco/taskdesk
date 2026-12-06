@@ -18,11 +18,15 @@ const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
+const appimage = require('./appimage.cjs');
 const computerAgent = require('./computeragent.cjs');
 const serverVersion = require('./serverversion.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
+const LINUX = process.platform === 'linux';
+// Who updates this app: 'windows' (Squirrel) or 'linux' (the AppImage swaps itself, appimage.cjs).
+const APP_UPDATER = WIN ? 'windows' : LINUX ? 'linux' : null;
 
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
 // shortcuts and quit, before anything else (updater.cjs).
@@ -796,7 +800,7 @@ async function checkDrawn() {
 
 // Update Now, step by step (web/updateprogress.ts shows it): from the click until the new version runs, the window
 // gets every step. On the Mac update-mac.sh writes its steps into a file (read here twice a second), on Windows the
-// updater reports Squirrel's download (updater.cjs).
+// updater reports Squirrel's download (updater.cjs), on Linux the AppImage's own download (appimage.cjs).
 let updProgress = null;
 let updManual = false;
 const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'ready', 'latest', 'failed'];
@@ -834,34 +838,37 @@ function watchMacUpdate(since) {
     }
   }, 500);
 }
-// The Windows updater's state while the person waits for Update Now.
-function windowsUpdateState(s, version) {
+// The Windows or Linux updater's state while the person waits for Update Now.
+function appUpdateState(s, version) {
   if (!updManual) return;
-  if (s === 'checking') sendUpdate({ where: 'windows', phase: 'starting' });
-  else if (s === 'downloading') sendUpdate({ where: 'windows', phase: 'downloading', version, received: updProgress?.received || 0, total: updProgress?.total || 0 });
-  else if (s === 'ready') sendUpdate({ where: 'windows', phase: 'restarting', version });
-  else if (s === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
-  else if (s === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'The download stopped. It tries again by itself within 5 minutes.' });
+  const where = APP_UPDATER;
+  if (s === 'checking') sendUpdate({ where, phase: 'starting' });
+  else if (s === 'downloading') sendUpdate({ where, phase: 'downloading', version, received: updProgress?.received || 0, total: updProgress?.total || 0 });
+  else if (s === 'ready') sendUpdate({ where, phase: 'restarting', version });
+  else if (s === 'latest') sendUpdate({ where, phase: 'latest' });
+  else if (s === 'error') sendUpdate({ where, phase: 'failed', message: `${upd?.error?.() ? `${upd.error()}. ` : ''}The download stopped. It tries again by itself within 5 minutes.` });
 }
 
 // Taskdesk › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
 // does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
 // must not end it, and the update may swap this app. The open window then shows "New version ready".
 function updateNow(done = () => {}) {
-  // Windows: the installed app updates itself from GitHub Releases (updater.cjs).
-  if (WIN) {
-    if (!upd) return done('off');
+  // Windows and Linux: the installed app (Squirrel, the AppImage) updates itself from GitHub Releases (updater.cjs,
+  // appimage.cjs). A copy that does not (the zip, a dev run) answers 'off'.
+  if (APP_UPDATER) {
+    const where = APP_UPDATER;
+    if (!upd || upd.state() === 'off') return done('off');
     updManual = true;
-    sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
+    sendUpdate({ where, phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
     void upd.now().then(
       (r) => {
-        if (r === 'restarting') sendUpdate({ where: 'windows', phase: 'restarting', version: upd.version() || undefined });
-        else if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
-        else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'Could not reach GitHub for the newest version.' });
+        if (r === 'restarting') sendUpdate({ where, phase: 'restarting', version: upd.version() || undefined });
+        else if (r === 'latest') sendUpdate({ where, phase: 'latest' });
+        else if (r === 'error' && updProgress?.phase !== 'failed') sendUpdate({ where, phase: 'failed', message: upd.error?.() || 'Could not reach GitHub for the newest version.' });
         done(r);
       },
       () => {
-        sendUpdate({ where: 'windows', phase: 'failed' });
+        sendUpdate({ where, phase: 'failed' });
         done('error');
       },
     );
@@ -1123,7 +1130,7 @@ if (process.env.TASKDESK_SMOKE === '1') {
       if (!drawn) return;
       clearInterval(check);
       clearTimeout(fail);
-      console.log(`[smoke] ok: ${process.platform}, page drawn (${drawn} chars)`);
+      console.log(`[smoke] ok: ${process.platform} ${app.getVersion()}, page drawn (${drawn} chars)`);
       app.exit(0);
     }, 500);
   });
@@ -1173,21 +1180,30 @@ app.whenReady().then(() => {
     const viaSquirrel = fs.existsSync(updater.updateExe());
     app.setLoginItemSettings(viaSquirrel ? { openAtLogin: true, path: updater.updateExe(), args: ['--processStart', `"${exe}"`] } : { openAtLogin: true });
   }
-  if (WIN && process.env.TASKDESK_SMOKE !== '1') {
-    upd = updater.setup({
+  // TASKDESK_UPDATE_CHECK=1 (Linux, the release workflow's update check): look for a new version once, swap it in,
+  // print the result and quit.
+  const updateCheck = LINUX && process.env.TASKDESK_UPDATE_CHECK === '1';
+  if (APP_UPDATER && (process.env.TASKDESK_SMOKE !== '1' || updateCheck)) {
+    const opts = {
       app,
-      autoUpdater,
       net,
       log: (...a) => console.log('[update]', ...a),
       onChange: (s, v) => {
         menu();
-        windowsUpdateState(s, v);
+        appUpdateState(s, v);
       },
       onProgress: ({ received, total }) => {
-        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.version() || undefined, received, total });
+        if (updManual) sendUpdate({ where: APP_UPDATER, phase: 'downloading', version: upd?.version() || undefined, received, total });
       },
-    });
+    };
+    upd = WIN ? updater.setup({ ...opts, autoUpdater }) : appimage.setupLinux({ ...opts, auto: !updateCheck });
     menu();
+    if (updateCheck) {
+      void upd.check().then(() => {
+        console.log(`[update-check] ${upd.state()} ${upd.version() || ''} ${upd.error?.() || ''}`.trim());
+        app.exit(upd.state() === 'ready' ? 0 : 1);
+      });
+    }
   }
   if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });

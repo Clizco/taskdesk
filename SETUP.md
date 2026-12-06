@@ -145,7 +145,7 @@ Check: the app shows the same tasks as the Mac app.
 
 "Try the demo" on the pairing screen runs the whole app with sample tasks on the phone alone. Building it yourself, releases and the Play Console: [docs/android.md](docs/android.md).
 
-## 6b2. Windows desktop app (optional)
+## 6b2. Windows and Linux desktop app (optional)
 
 The desktop app also runs on Windows (and Linux), as a window on a Taskdesk server: the service itself runs on a Mac or a
 Linux server, not on Windows.
@@ -178,6 +178,18 @@ The zip (also the `Taskdesk-win32-x64` artifact of every CI run, "Desktop app (W
 installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself. Code signing: set
 `WINDOWS_CERT_FILE` (a .pfx) and `WINDOWS_CERT_PASSWORD`, and `--installer` signs the installer and every .exe in it
 (the release workflow does this with the secrets of the environment `desktop-release`).
+
+**Linux:** download [Taskdesk-linux-x64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-linux-x64.AppImage),
+`chmod +x` it and start it (keep it in a folder you can write to, e.g. `~/Applications`). It needs FUSE (`fuse3`, on
+every common desktop; else `--appimage-extract-and-run`). It updates itself from the same releases: a minute after the
+start and every 5 minutes it asks GitHub for a newer `desktop-v<version>` with an AppImage, downloads it next to its
+own file, checks its size and SHA-256 (GitHub's digest of the asset) and swaps the file in one rename; the next start
+is the new version, File › Update Now (⇧U, ⌘K "Update Taskdesk") restarts into it at once (`electron/appimage.cjs`).
+Where the system turns off unprivileged user namespaces (Ubuntu 24.04's AppArmor rule), Chrome's sandbox cannot run
+inside an AppImage and the app starts with `--no-sandbox` (its `AppRun`). Build it yourself on Linux with
+`node scripts/build-windows.mjs --appimage` (needs `squashfs-tools`); every CI run has it as the artifact
+`Taskdesk-linux-x64` ("Desktop app (Linux)"), which also checks a real update from one build to the next
+(`scripts/linux-update-check.mjs`). The plain folder or zip does not update itself.
 
 ## 6c. Keep awake (on by default)
 

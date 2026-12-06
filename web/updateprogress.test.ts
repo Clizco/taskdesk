@@ -12,6 +12,13 @@ test("updateView: a Windows download shows its bytes and fills the download step
   assert.equal(Math.round(v.percent), 50); // step 2 of 3, half done
 });
 
+test("updateView: the Linux AppImage has the Windows app's steps", () => {
+  const v = updateView({ where: "linux", phase: "downloading", received: 30 * 1024 * 1024, total: 120 * 1024 * 1024, version: "1.4.0" });
+  assert.equal(v.title, "Updating this computer 1.4.0");
+  assert.deepEqual(v.steps.map((s) => s.label), ["Check", "Download", "Restart"]);
+  assert.equal(updateView({ where: "linux", phase: "ready", version: "1.4.0" }).line, "Restarting into the new version…");
+});
+
 test("updateView: a step without a percent moves, at a third of its share", () => {
   const v = updateView({ where: "mac", phase: "building" });
   assert.equal(v.moving, true);

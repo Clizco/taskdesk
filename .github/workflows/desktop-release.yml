@@ -1,11 +1,13 @@
-name: Desktop release (Windows)
+name: Desktop release (Windows, Linux)
 
-# Publishes the Windows app on GitHub Releases whenever the app changed on master: what it is made of (electron/, the
-# icons, scripts/build-windows.mjs, the Electron version; `build-windows.mjs --fingerprint`) differs from the newest
-# release. Each release `desktop-v<version>` carries TaskdeskSetup.exe, the portable zip, and RELEASES + the full
-# .nupkg the installed apps update from (electron/updater.cjs). The release `desktop` always has the newest
-# TaskdeskSetup.exe, so one link stays the download:
+# Publishes the Windows and Linux apps on GitHub Releases whenever the app changed on master: what it is made of
+# (electron/, the icons, scripts/build-windows.mjs, the Electron version; `build-windows.mjs --fingerprint`) differs
+# from the newest release. Each release `desktop-v<version>` carries TaskdeskSetup.exe, the portable zip, RELEASES +
+# the full .nupkg the installed Windows apps update from (electron/updater.cjs), and Taskdesk-linux-x64.AppImage, which
+# updates itself from the same releases (electron/appimage.cjs). The release `desktop` always has the newest
+# TaskdeskSetup.exe and AppImage, so one link stays the download:
 # https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe
+# https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-linux-x64.AppImage
 # Versions: major.minor of package.json, then this workflow's run number (always higher than the one before).
 # Code signing (optional): the environment "desktop-release" (deployments from master only) with the secrets
 # WINDOWS_CERT_PFX_B64 (base64 of a .pfx code signing certificate) and WINDOWS_CERT_PASSWORD. Without them the app
@@ -20,6 +22,7 @@ on:
       - 'scripts/build-windows.mjs'
       - 'scripts/windows-install-check.ps1'
       - 'scripts/windows-props.ps1'
+      - 'scripts/linux-update-check.mjs'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/desktop-release.yml'
@@ -38,10 +41,74 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  decide:
     # Publishes to the maintainers' repository only, never from a fork.
     if: github.repository == 'linedesk/taskdesk-oss'
+    name: Changed?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      previous: ${{ steps.decide.outputs.previous }}
+      version: ${{ steps.decide.outputs.version }}
+      fingerprint: ${{ steps.decide.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Changed since the newest release?
+        id: decide
+        shell: bash
+        run: |
+          fp="$(node scripts/build-windows.mjs --fingerprint)"
+          last="$(gh release list --limit 50 --json tagName,isDraft --jq '[.[] | select(.isDraft | not) | select(.tagName | test("^desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName // ""')"
+          prev=""
+          if [ -n "$last" ]; then prev="$(gh release view "$last" --json body --jq '.body' | sed -n 's/^Fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)"; fi
+          echo "fingerprint $fp, newest release ${last:-none} ($prev)"
+          if [ "$fp" = "$prev" ] && [ "${{ inputs.force }}" != "true" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${GITHUB_RUN_NUMBER}"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "previous=$last" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+      - name: Unchanged
+        if: steps.decide.outputs.publish != 'true'
+        shell: bash
+        run: echo "The app did not change since the newest release, nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+
+  linux:
+    name: Build Linux AppImage
+    needs: decide
+    if: needs.decide.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools xvfb fuse3
+      - name: Build the AppImage and start it once
+        run: xvfb-run -a node scripts/build-windows.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --appimage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-appimage
+          path: dist-desktop/Taskdesk-linux-x64.AppImage
+          retention-days: 3
+
+  release:
     name: Build and publish
+    needs: [decide, linux]
     runs-on: windows-2025
     environment: desktop-release
     permissions:
@@ -58,23 +125,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
-      - name: Changed since the newest release?
-        id: decide
-        shell: bash
-        run: |
-          fp="$(node scripts/build-windows.mjs --fingerprint)"
-          last="$(gh release list --limit 50 --json tagName,isDraft --jq '[.[] | select(.isDraft | not) | select(.tagName | test("^desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName // ""')"
-          prev=""
-          if [ -n "$last" ]; then prev="$(gh release view "$last" --json body --jq '.body' | sed -n 's/^Fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)"; fi
-          echo "fingerprint $fp, newest release ${last:-none} ($prev)"
-          if [ "$fp" = "$prev" ] && [ "${{ inputs.force }}" != "true" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${GITHUB_RUN_NUMBER}"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
-          echo "previous=$last" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-appimage
+          path: linux
       - name: Signing certificate
-        if: steps.decide.outputs.publish == 'true'
         shell: bash
         env:
           PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_B64 }}
@@ -83,50 +138,66 @@ jobs:
           printf '%s' "$PFX_B64" | base64 --decode > "$RUNNER_TEMP/cert.pfx"
           echo "WINDOWS_CERT_FILE=$RUNNER_TEMP/cert.pfx" >> "$GITHUB_ENV"
       - name: Build, start once, zip, installer
-        if: steps.decide.outputs.publish == 'true'
         env:
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        run: node scripts/build-windows.mjs --out dist-desktop --version ${{ steps.decide.outputs.version }} --smoke --zip --installer
+        run: node scripts/build-windows.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --zip --installer
       - name: Install and start
-        if: steps.decide.outputs.publish == 'true'
         shell: pwsh
-        run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ steps.decide.outputs.version }}
+        run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ needs.decide.outputs.version }}
       - name: Publish
-        if: steps.decide.outputs.publish == 'true'
         shell: bash
         run: |
-          v="${{ steps.decide.outputs.version }}"
+          v="${{ needs.decide.outputs.version }}"
           tag="desktop-v$v"
           signed="unsigned (Windows SmartScreen asks once: More info › Run anyway)"
           [ -n "${WINDOWS_CERT_FILE:-}" ] && signed="signed"
-          notes="$(printf 'Taskdesk for Windows %s, %s.\n\nInstall: download **TaskdeskSetup.exe** and run it (per person, no admin). The app updates itself from these releases; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$signed" "$GITHUB_SHA" "${{ steps.decide.outputs.fingerprint }}")"
+          notes="$(printf 'Taskdesk for Windows and Linux %s, Windows app %s.\n\nInstall: download **TaskdeskSetup.exe** and run it (per person, no admin). The app updates itself from these releases; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\nLinux: download **Taskdesk-linux-x64.AppImage**, make it executable (chmod +x) and start it; it updates itself from these releases.\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$signed" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
           cd dist-desktop
           # A draft first: the installed apps see the release only once every file is there.
-          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Taskdesk for Windows $v" --notes "$notes" \
-            installer/TaskdeskSetup.exe installer/RELEASES installer/*-full.nupkg Taskdesk-win32-x64.zip
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Taskdesk for Windows and Linux $v" --notes "$notes" \
+            installer/TaskdeskSetup.exe installer/RELEASES installer/*-full.nupkg Taskdesk-win32-x64.zip ../linux/Taskdesk-linux-x64.AppImage
           gh release edit "$tag" --draft=false --latest=false
-          # The fixed download link: the release "desktop" always holds the newest installer and zip.
+          # The fixed download link: the release "desktop" always holds the newest installer, zip and AppImage.
           if ! gh release view desktop >/dev/null 2>&1; then
             gh release create desktop --target "$GITHUB_SHA" --latest=false --title "Taskdesk for Windows (newest)" \
               --notes "The newest Taskdesk for Windows. Download TaskdeskSetup.exe and run it; the app updates itself. Every version: the releases desktop-v…"
           fi
-          gh release upload desktop installer/TaskdeskSetup.exe Taskdesk-win32-x64.zip --clobber
+          gh release upload desktop installer/TaskdeskSetup.exe Taskdesk-win32-x64.zip ../linux/Taskdesk-linux-x64.AppImage --clobber
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
       # The real path of an update: the previous release, installed from GitHub, updates itself from this one's
       # download address (the same RELEASES + .nupkg the app's updater fetches).
       - name: Update from the previous release
-        if: steps.decide.outputs.publish == 'true' && steps.decide.outputs.previous != ''
+        if: needs.decide.outputs.previous != ''
         shell: pwsh
         run: |
-          $prev = '${{ steps.decide.outputs.previous }}'
+          $prev = '${{ needs.decide.outputs.previous }}'
           gh release download $prev --pattern TaskdeskSetup.exe --dir previous
           ./scripts/windows-install-check.ps1 -Clean -A previous -VersionA $prev.Substring('desktop-v'.Length) `
-            -B "https://github.com/${{ github.repository }}/releases/download/desktop-v${{ steps.decide.outputs.version }}" -VersionB ${{ steps.decide.outputs.version }}
+            -B "https://github.com/${{ github.repository }}/releases/download/desktop-v${{ needs.decide.outputs.version }}" -VersionB ${{ needs.decide.outputs.version }}
       - name: Download link answers
-        if: steps.decide.outputs.publish == 'true'
         shell: bash
-        run: curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/TaskdeskSetup.exe" | grep -i '^content-length' | tail -1
-      - name: Unchanged
-        if: steps.decide.outputs.publish != 'true'
-        shell: bash
-        run: echo "The app did not change since the newest release, nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          for f in TaskdeskSetup.exe Taskdesk-linux-x64.AppImage; do
+            curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/$f" | grep -i '^content-length' | tail -1
+          done
+
+  # The real path of a Linux update: the previous release's AppImage asks GitHub, downloads this release's AppImage,
+  # checks it and swaps itself (skipped while the previous release had no AppImage).
+  linux-update:
+    name: Linux update from the previous release
+    needs: [decide, release]
+    if: needs.decide.outputs.previous != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb fuse3
+      - name: Update
+        run: |
+          prev='${{ needs.decide.outputs.previous }}'
+          if ! gh release download "$prev" --pattern Taskdesk-linux-x64.AppImage --dir previous; then
+            echo "$prev has no AppImage yet: nothing to update from." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          xvfb-run -a node scripts/linux-update-check.mjs --a previous/Taskdesk-linux-x64.AppImage --version-b ${{ needs.decide.outputs.version }} --live

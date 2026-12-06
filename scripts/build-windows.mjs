@@ -5,7 +5,7 @@
 // installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs). The app is only a window
 // on a Taskdesk server; the address comes from the start page or `Taskdesk.exe --server=https://…`.
 //
-//   node scripts/build-windows.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer]
+//   node scripts/build-windows.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer] [--appimage]
 //   node scripts/build-windows.mjs --fingerprint
 //
 // Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's version
@@ -15,6 +15,8 @@
 // RELEASES file and full .nupkg the updates come from (.github/workflows/desktop-release.yml publishes them).
 // Code signing: with WINDOWS_CERT_FILE (a .pfx) and WINDOWS_CERT_PASSWORD set, the installer and every .exe in it are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
+// --appimage (Linux) makes <out>/Taskdesk-linux-<arch>.AppImage: the one file Linux users run, which updates itself
+// from the same releases (electron/appimage.cjs); with --smoke it is started once too.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -139,6 +141,93 @@ if (args.includes('--zip')) {
     process.exit(1);
   }
   console.log(`Packed ${path.relative(root, zip)}`);
+}
+
+// 4b. The AppImage (Linux): one file that runs on any distribution and updates itself (electron/appimage.cjs). It is
+// the AppImage runtime (pinned below, SHA-256 checked) followed by a squashfs of an AppDir: the built app, AppRun,
+// the .desktop file and the icon. Needs mksquashfs (squashfs-tools).
+if (args.includes('--appimage')) {
+  if (platform !== 'linux') {
+    console.error('The AppImage is built on Linux.');
+    process.exit(1);
+  }
+  // https://github.com/AppImage/type2-runtime/releases/tag/20251108 (static, needs no libfuse2).
+  const RUNTIME = {
+    x64: { file: 'runtime-x86_64', sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' },
+    arm64: { file: 'runtime-aarch64', sha256: '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444' },
+  }[process.arch];
+  if (!RUNTIME) {
+    console.error(`No AppImage runtime for ${process.arch}.`);
+    process.exit(1);
+  }
+  const { createHash } = await import('node:crypto');
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+  const cached = path.join(root, 'node_modules', '.cache', 'appimage', `${RUNTIME.file}-${RUNTIME.sha256.slice(0, 12)}`);
+  let runtime = fs.existsSync(cached) ? fs.readFileSync(cached) : null;
+  if (!runtime || sha(runtime) !== RUNTIME.sha256) {
+    const res = await fetch(`https://github.com/AppImage/type2-runtime/releases/download/20251108/${RUNTIME.file}`);
+    if (!res.ok) {
+      console.error(`Could not download the AppImage runtime (${res.status}).`);
+      process.exit(1);
+    }
+    runtime = Buffer.from(await res.arrayBuffer());
+    if (sha(runtime) !== RUNTIME.sha256) {
+      console.error('The AppImage runtime does not match its pinned SHA-256.');
+      process.exit(1);
+    }
+    fs.mkdirSync(path.dirname(cached), { recursive: true });
+    fs.writeFileSync(cached, runtime);
+  }
+  const appDir = path.join(outRoot, 'Taskdesk.AppDir');
+  fs.rmSync(appDir, { recursive: true, force: true });
+  fs.cpSync(out, appDir, { recursive: true, verbatimSymlinks: true });
+  // Chrome's sandbox needs unprivileged user namespaces (its setuid helper cannot be setuid inside an AppImage). Where
+  // the system turns them off (Ubuntu 24.04's AppArmor rule, Debian's sysctl), the app starts without it; it only
+  // shows the person's own Taskdesk server.
+  fs.writeFileSync(
+    path.join(appDir, 'AppRun'),
+    `#!/bin/sh
+# Taskdesk's AppImage start (scripts/build-windows.mjs --appimage).
+HERE="$(dirname "$(readlink -f "$0")")"
+off() { [ -r "$1" ] && [ "$(cat "$1" 2>/dev/null)" = "$2" ]; }
+if off /proc/sys/kernel/apparmor_restrict_unprivileged_userns 1 || off /proc/sys/kernel/unprivileged_userns_clone 0 || off /proc/sys/user/max_user_namespaces 0; then
+  exec "$HERE/taskdesk" --no-sandbox "$@"
+fi
+exec "$HERE/taskdesk" "$@"
+`,
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'taskdesk.desktop'),
+    '[Desktop Entry]\nType=Application\nName=Taskdesk\nComment=Background Claude Code agents\nExec=taskdesk %U\nIcon=taskdesk\nCategories=Development;\nStartupWMClass=Taskdesk\nTerminal=false\n',
+  );
+  fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.png'), path.join(appDir, 'taskdesk.png'));
+  fs.symlinkSync('taskdesk.png', path.join(appDir, '.DirIcon'));
+  const fsImage = path.join(outRoot, 'Taskdesk.squashfs');
+  fs.rmSync(fsImage, { force: true });
+  const r = spawnSync('mksquashfs', [appDir, fsImage, '-root-owned', '-noappend', '-comp', 'gzip', '-quiet', '-no-progress'], { stdio: 'inherit' });
+  if (r.status !== 0) {
+    console.error('mksquashfs failed (apt install squashfs-tools).');
+    process.exit(1);
+  }
+  const image = path.join(outRoot, `Taskdesk-linux-${process.arch}.AppImage`);
+  fs.writeFileSync(image, Buffer.concat([runtime, fs.readFileSync(fsImage)]), { mode: 0o755 });
+  fs.chmodSync(image, 0o755);
+  fs.rmSync(fsImage, { force: true });
+  fs.rmSync(appDir, { recursive: true, force: true });
+  console.log(`AppImage: ${path.relative(root, image)}`);
+  // --smoke: the AppImage itself starts too (APPIMAGE_EXTRACT_AND_RUN=1 where FUSE is missing).
+  if (args.includes('--smoke')) {
+    const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const s = spawnSync(image, [], { env, encoding: 'utf8', timeout: 90_000 });
+    process.stdout.write(s.stdout || '');
+    if (s.status !== 0 || !/\[smoke\] ok/.test(s.stdout || '')) {
+      process.stderr.write(s.stderr || '');
+      console.error(`AppImage smoke test failed (exit ${s.status ?? s.signal}).`);
+      process.exit(1);
+    }
+  }
 }
 
 // 5. The installer (Windows): Squirrel's Setup.exe, plus RELEASES and the full .nupkg for the updates.

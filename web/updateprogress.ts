@@ -1,7 +1,7 @@
 // Update now, step by step: what the update panel shows from the click until the new version runs (or it stopped).
 // One model for every computer and the server: the Mac app (scripts/update-mac.sh writes its steps into a progress
 // file that electron/main.cjs passes on), the Windows app (Squirrel's download, bytes from the package folder,
-// electron/updater.cjs) and a server an admin updates (server/serverupdate.ts, also from the Linux desktop app and the
+// electron/updater.cjs), the Linux AppImage (its own download, electron/appimage.cjs) and a server an admin updates (server/serverupdate.ts, also from the Linux desktop app and the
 // browser). Pure, tested in updateprogress.test.ts.
 
 export type UpdatePhase =
@@ -18,7 +18,7 @@ export type UpdatePhase =
 
 export type UpdateFeed = {
   /** computer: the Mac or Windows app updates this computer; server: an admin updates the server. */
-  where: 'mac' | 'windows' | 'server';
+  where: 'mac' | 'windows' | 'linux' | 'server';
   phase: UpdatePhase;
   /** Of the current phase, 0-100, when it is known. */
   percent?: number;
@@ -65,6 +65,11 @@ const STEPS: Record<UpdateFeed['where'], { label: string; phases: UpdatePhase[] 
     { label: 'Download', phases: ['downloading'] },
     { label: 'Restart', phases: ['restarting'] },
   ],
+  linux: [
+    { label: 'Check', phases: ['starting'] },
+    { label: 'Download', phases: ['downloading'] },
+    { label: 'Restart', phases: ['restarting'] },
+  ],
   server: [
     { label: 'Start', phases: ['starting', 'waiting'] },
     { label: 'Install', phases: ['downloading', 'installing', 'building'] },
@@ -107,7 +112,7 @@ export function updateView(f: UpdateFeed): UpdateView {
     const done = f.phase !== 'failed';
     return {
       title: f.phase === 'latest' ? 'Up to date' : done ? `Updated${version}` : 'Update failed',
-      line: f.phase === 'latest' ? `Taskdesk is up to date on ${where}` : done ? (f.where === 'windows' ? 'Restarting into the new version…' : 'The new version loads in a moment') : LINES.failed,
+      line: f.phase === 'latest' ? `Taskdesk is up to date on ${where}` : done ? (f.where === 'windows' || f.where === 'linux' ? 'Restarting into the new version…' : 'The new version loads in a moment') : LINES.failed,
       detail: f.message,
       percent: 100,
       moving: false,

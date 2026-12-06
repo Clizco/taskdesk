@@ -30,9 +30,6 @@ const PLATFORMS = ['darwin', 'win32', 'linux'];
 const EXPECTED_ONLY_ON = {
   permissions: ['darwin'],
   askPermission: ['darwin'],
-  updateNow: ['darwin', 'win32'],
-  updateProgress: ['darwin', 'win32'],
-  onUpdateProgress: ['darwin', 'win32'],
 };
 
 test('every platform gets the same calls, except the named ones', () => {
@@ -50,7 +47,7 @@ test('every platform gets the same calls, except the named ones', () => {
 test('the shared settings are there everywhere', () => {
   for (const platform of PLATFORMS) {
     const has = exposed(platform);
-    for (const name of ['chromeAtStart', 'setChromeAtStart', 'dictate', 'bringToFront', 'capture', 'openApproval']) {
+    for (const name of ['chromeAtStart', 'setChromeAtStart', 'dictate', 'bringToFront', 'capture', 'openApproval', 'updateNow', 'updateProgress', 'onUpdateProgress']) {
       assert.ok(has.includes(name), `${name} on ${platform}`);
     }
   }
