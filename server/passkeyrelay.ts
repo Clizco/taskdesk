@@ -73,8 +73,8 @@ export class PasskeyRelay {
     const origin = relayOrigin(at?.result.value);
     if (!origin) return fail('Passkeys work only on https sites.', 'SecurityError');
     if (!this.o.ready()) {
-      this.o.say('This site asks for a passkey. Open Taskdesk on your Mac: passkeys are confirmed there (Touch ID).');
-      return fail('Passkeys in the server browser are confirmed on the Mac, and the Mac is not connected.');
+      this.o.say('This site asks for a passkey. Passkeys in the server browser are confirmed on a paired Mac (Touch ID), and none is connected now.');
+      return fail('Passkeys in the server browser are confirmed on a paired Mac, and none is connected.');
     }
     if (this.busy) return fail('A passkey request is already open on the Mac.');
     this.busy = true;

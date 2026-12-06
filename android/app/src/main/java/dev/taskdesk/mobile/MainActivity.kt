@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
                                             bugOffers = store::setBugOffers,
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
-                                            computer = if (pairing?.isDemo != true && macPage?.side == "server" || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
+                                            computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,
                                     )

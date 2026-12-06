@@ -26,7 +26,7 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -785,6 +785,10 @@ function stillOpen(taskId: string) {
 
 /** `redelivered`: messages the last session never read; they were already counted as answers and carry their note.
  *  `explain`: an "Explain this option" click: the person's question, but it answers no card. */
+/** What the agent's text names of the owner's devices: their paired computer by its platform, only when one is paired
+ *  (server mode), so a person without one never gets "Run on your Mac" cards. */
+export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null });
+
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // The service stops: no new session (it would be ended at once). The message waits for the restart (recover).
   if (draining) {
@@ -1158,7 +1162,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       settingSources: incog ? [] : ['user', 'project', 'local'],
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
-      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') },
+      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
@@ -1237,7 +1241,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
 const CODEX_NOTE = `
 ## In this session (OpenAI Codex)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** The gateway's headers of a person's connector (`claude-kit headers <name>`, run as them), kept for 10 minutes. */
@@ -1346,7 +1350,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
@@ -1500,7 +1504,7 @@ export const UNIT_BUSY = /already loaded or has a fragment file/i;
 
 const AGY_NOTE = `
 ## In this session (Google Antigravity)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. */
@@ -1564,7 +1568,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
     const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + AGY_NOTE;
+    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task)) : '') + AGY_NOTE;
     const meta = { antigravity: { systemPrompt: { append } } };
     let resumed = false;
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {

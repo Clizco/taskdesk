@@ -11,6 +11,7 @@ import { EDIT_TOOLS, type GitPlace, gitOf } from './gitplace.ts';
 import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, isHiddenTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
+import { computerWord } from './macchannel.ts';
 
 /** One line of text (markdown marks and line breaks out), at most `max` characters. */
 export function oneLine(text: string | undefined, max = 160): string {
@@ -231,13 +232,14 @@ export function proposeSplit(task: Task, p: { title: string; brief: string; reas
 /** An agent asked to move its task to the person's Mac (use_place): a card with Move / Stay; only the owner answers. */
 export function proposeMacMove(task: Task, macName: string): { ok: boolean; text: string } {
   if (openProposals(task.id).some((x) => x.proposal?.kind === 'move')) return { ok: false, text: 'Not shown: a card to move this task to the Mac is still open. Wait for the person, do not ask again.' };
+  const cw = computerWord(task.owner ?? null);
   addEvent(task.id, {
     kind: 'ask',
-    question: `Move this task to your computer ${macName}?`,
-    context: `The agent wants to go on on ${macName}: its session then runs there, with that computer's files, apps, Chrome and your Claude setup. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on your computer (while Taskdesk there is connected). **Stay here**: it goes on on the server.`,
+    question: `Move this task to your ${cw} ${macName}?`,
+    context: `The agent wants to go on on ${macName}: its session then runs there, with that ${cw}'s files, apps, Chrome and your Claude setup. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on your ${cw} (while Taskdesk there is connected). **Stay here**: it goes on on the server.`,
     options: [
-      { label: 'Move to my computer', reply: 'move' },
-      { label: 'Always run on my computer', reply: 'move-always', description: 'Move it, and from now on your agents\' commands for your computer and moves to it run without asking (⇧D to switch off)' },
+      { label: `Move to my ${cw}`, reply: 'move' },
+      { label: `Always run on my ${cw}`, reply: 'move-always', description: `Move it, and from now on your agents' commands for your ${cw} and moves to it run without asking (⇧D to switch off)` },
       { label: 'Stay here', reply: 'stay' },
     ],
     links: [],

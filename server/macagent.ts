@@ -201,7 +201,7 @@ function connect(server: string) {
     retry = 2_000;
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below).
-    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
+    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });

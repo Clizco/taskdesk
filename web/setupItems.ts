@@ -1,12 +1,43 @@
 // The setup checklist's rules on the client (web/SetupChecklist.tsx): what only the browser knows (notifications),
 // the counts, and when the sidebar shows the checklist. The items themselves are coded in server/setupitems.ts.
 import type { SetupChecklist, SetupItemView } from "./api.ts";
+import type { ClientOs } from "./device.ts";
 
 export const SETUP_ITEMS_EVENT = "taskdesk:setup-items";
 
 /** Notifications: the server cannot see this browser's permission; granted here counts as done. */
 export function withBrowser(items: SetupItemView[], permission: string | null): SetupItemView[] {
   return items.map((i) => (i.id === "notify" && i.state !== "done" && permission === "granted" ? { ...i, state: "done", by: "detected", detail: "Allowed in this browser" } : i));
+}
+
+/** The steps for each device start with its name ("Windows: …"); these come first, in this order, on each device. */
+const PREFER: Record<ClientOs, RegExp[]> = {
+  mac: [/^Mac:/, /^iPhone:/],
+  ios: [/^iPhone:/, /^Mac:/],
+  windows: [/^Windows:/, /^Android:/],
+  android: [/^Android:/, /^Windows:/],
+  linux: [/^Android:/, /^Windows:/],
+  other: [/^Android:/, /^Windows:/],
+};
+
+/**
+ * What the viewer's device changes (`os` from web/device.ts): pairing a computer needs a Mac for now, so on another
+ * computer that open item reads "Needs a Mac for now" instead of Mac install steps; and the steps for this device come
+ * first (the Windows installer on Windows, Android before iPhone on anything but an Apple device).
+ */
+export function forDevice(items: SetupItemView[], os: ClientOs): SetupItemView[] {
+  const apple = os === "mac" || os === "ios";
+  return items.map((i) => {
+    let out = i;
+    const steps = i.manual.steps;
+    const first = PREFER[os].flatMap((re) => steps.filter((st) => re.test(st)));
+    if (first.length) {
+      const sorted = [...first, ...steps.filter((st) => !first.includes(st))];
+      if (sorted.some((st, k) => st !== steps[k])) out = { ...out, manual: { ...out.manual, steps: sorted } };
+    }
+    if (i.id === "mac" && !apple && (i.state === "todo" || i.state === "skipped")) out = { ...out, state: "na", detail: "Needs a Mac for now" };
+    return out;
+  });
 }
 
 /** Done / all counted items (not-available and not-wanted ones do not count). */

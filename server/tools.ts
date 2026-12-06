@@ -30,7 +30,8 @@ import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
 import { can, deniedMessage, isAdmin } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
-import { MAX_MS, approveCardCommand, askMacCard, autoBy, macAutoRuns, macStatus, resolveMac, resultText, runOnMac } from './macchannel.ts';
+import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macStatus, resolveMac, resultText, runOnMac } from './macchannel.ts';
+import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { ACTIONS, actionLabel, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
@@ -58,7 +59,7 @@ const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 't
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
 /** Card links that open in the preview next to the chat (web/links.ts `previewable`). */
-const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a page on ${n}'s Mac (http://localhost) opens in the preview next to the chat with one click.`;
+const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click.`;
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
@@ -220,6 +221,9 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
 function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
   const n = ownerName(task0);
+  // The owner's paired computer (server mode): without one, no run_on_mac, no `where: "mac"`, no "my-mac" place, no word of a Mac.
+  const computer = isServer() && task0 ? computerPlatform(task0.owner ?? null) : null;
+  const cw = computerName(computer);
   const ctx = (): Ctx => ({ ...agentCtx(getTask(taskId) ?? task0), via: taskId });
   const multi = isMultiplayer();
   const call = async (method: ApiMethod, path: string, body?: Record<string, unknown>) => {
@@ -262,7 +266,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               command: z.string(),
               cwd: z.string().optional(),
               secret: z.boolean().optional().describe(`true when ${n} types a secret; output is not sent back`),
-              ...(isServer() ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s Mac after their click (Run on computer), not in the server's terminal. Prefer run_on_mac for a single Mac step.`) } : {}),
+              ...(computer ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s ${cw} after their click (Run on ${cw}), not in the server's terminal. Prefer run_on_mac for a single step there.`) } : {}),
             }),
           )
           .optional()
@@ -278,7 +282,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               .describe(`An https address that answers 2xx once ${n} approved and 404 (or any non-2xx) before, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it every 5 s while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
           })
           .optional()
-          .describe(`A passkey (WebAuthn) approval on a page of another site that only ${n} can give: a production guard, a release OK, a shell window. The card shows "<label> waits for your passkey" with one button that opens the page inside the Taskdesk app on the device ${n} uses (iPhone: a Safari sheet; Mac app: a small window; web: a popup), and the task shows "Passkey" in the lists. Use it for every such approval instead of putting the link into \`links\`; never open it in the server browser yourself.`),
+          .describe(`A passkey (WebAuthn) approval on a page of another site that only ${n} can give: a production guard, a release OK, a shell window. The card shows "<label> waits for your passkey" with one button that opens the page inside the Taskdesk app on the device ${n} uses (phone: an in-app browser sheet; desktop app: a small window; web: a popup), and the task shows "Passkey" in the lists. Use it for every such approval instead of putting the link into \`links\`; never open it in the server browser yourself.`),
         ...(isServer()
           ? {
               browser: z
@@ -343,7 +347,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     closeQuestionTool(taskId, n, outcome),
-    ...(isServer() ? [runOnMacTool(taskId, n, outcome)] : []),
+    ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
       `Report that the task is finished and verified. End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,
@@ -446,7 +450,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         prompt: z.string().describe('The full instruction for each run. It must stand on its own. Do not put times or changing values in it: the same text every run lets the prompt cache work.'),
         gate: z.string().optional().describe('Shell command that runs as you before each run (60 s at most). Exit 1, or a line TASKDESK_SKIP in its output: no run and nothing is shown. Exit 0: the run starts and gets its output (run_input). Other exits: the run starts with a note. Required when the job runs more than once an hour; make it pass only when there is really something new (e.g. compare with the last id it saw).'),
         fresh: z.boolean().optional().describe('Default true: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this task. false only when a run really needs this chat.'),
-        connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser, "cua_mac" = computer use on the Mac). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
+        connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : ''}). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional Claude model for the runs, e.g. "haiku" or "sonnet" for simple triage.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
       },
@@ -622,7 +626,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'use_place',
-      `Choose where an agent runs (id from list_places, or "auto" for new tasks: Taskdesk picks per task). Another place saves the Mac's memory and keeps running when the Mac sleeps; it has the same account, connectors and logins, but not ${n}'s screen, local files or localhost. With thisTask: true this task moves (a new session there from the next message; only pushed work is there). Else new tasks${multi ? ` of ${n}` : ''} start there.${isServer() ? ` "my-mac" (${n}'s own Mac, when paired) only with thisTask: it moves at once when ${n} lets their Mac run without asking, else ${n} gets a card to allow the move; end your turn after it either way.` : ''}`,
+      `Choose where an agent runs (id from list_places, or "auto" for new tasks: Taskdesk picks per task). ${isServer() ? 'Another place' : "Another place saves the Mac's memory and keeps running when the Mac sleeps; it"} has the same account, connectors and logins, but not ${n}'s screen, local files or localhost. With thisTask: true this task moves (a new session there from the next message; only pushed work is there). Else new tasks${multi ? ` of ${n}` : ''} start there.${computer ? ` "my-mac" (${n}'s own ${cw}) only with thisTask: it moves at once when ${n} lets their ${cw} run without asking, else ${n} gets a card to allow the move; end your turn after it either way.` : ''}`,
       { place: z.string(), thisTask: z.boolean().optional() },
       async (args) => {
         const r = args.thisTask ? await callApi(ctx(), 'POST', `/api/tasks/${taskId}/place`, { place: args.place }) : await callApi(ctx(), 'POST', '/api/places/default', { place: args.place });
@@ -646,7 +650,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId), "open_artifact" (taskId default this task, url, label: opens the artifact preview next to the chat in the Mac app, the way to show ${n} a page you built (before your card or report); it shows claude.ai artifacts, pages on ${n}'s Mac (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or Mac menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId), "open_artifact" (taskId default this task, url, label: opens the artifact preview next to the chat in the desktop app, the way to show ${n} a page you built (before your card or report); it shows claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -736,21 +740,23 @@ function chatTools(taskId: string, n: string): ToolDef[] {
 }
 
 /** Server mode: `run_on_mac`, one command or named action on the task owner's Mac (macchannel.ts). */
-export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutcome): ToolDef {
+export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutcome, platform: ComputerPlatform = 'mac'): ToolDef {
+  const mac = platform === 'mac';
+  const cw = computerName(platform);
   return def(
     'run_on_mac',
-    `Run one command on ${n}'s Mac, only when it really concerns that machine (its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files). Everything else runs here on the server. When ${n} lets their Mac run commands without asking (their setting), it runs at once while the Mac is online and this call returns the output. Otherwise ${n} gets a card to run it (and while the Mac is offline it waits and runs when the Mac is back): then end your turn; the output and exit code come as the next message. When ${n} paired their iPhone with the Mac (Mac guard), the Mac also needs ${n}'s approval on the phone once per task: the call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. Long commands (builds, installs, up to 10 min) are fine: the Mac stays awake while one runs, and a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write. Named actions (prefer them over typing the kit command):\n${actionsHelp()}`,
+    `Run one command on ${n}'s ${cw}, only when it really concerns that machine (${mac ? 'its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files' : 'the desktop app, its browser, its local files'}). Everything else runs here on the server. When ${n} lets their ${cw} run commands without asking (their setting), it runs at once while the ${cw} is online and this call returns the output. Otherwise ${n} gets a card to run it (and while the ${cw} is offline it waits and runs when the ${cw} is back): then end your turn; the output and exit code come as the next message. ${mac ? `When ${n} paired their iPhone with the Mac (Mac guard), the Mac also needs ${n}'s approval on the phone once per task: the call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. ` : ''}Long commands (builds, installs, up to 10 min) are fine: the ${cw} stays awake while one runs, and a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write. Named actions (prefer them over typing the kit command):\n${actionsHelp()}`,
     {
-      why: z.string().min(1).max(300).describe(`One sentence for ${n}: what it does and why it must run on the Mac.`),
-      command: z.string().optional().describe('A shell command (zsh, login shell; the kit is on the PATH as claude-kit). Leave out when you use action.'),
+      why: z.string().min(1).max(300).describe(`One sentence for ${n}: what it does and why it must run on the ${cw}.`),
+      command: z.string().optional().describe(`A shell command (${mac ? 'zsh, login shell' : platform === 'windows' ? 'PowerShell' : 'bash, login shell'}; the kit is on the PATH as claude-kit). Leave out when you use action.`),
       action: z
         .object({ name: z.enum(Object.keys(ACTIONS) as [string, ...string[]]), args: z.record(z.string(), z.string()).optional() })
         .optional()
-        .describe('A named Mac action instead of a command.'),
-      cwd: z.string().optional().describe('Folder on the Mac (absolute or ~/…); default: the home folder.'),
+        .describe(`A named ${cw} action instead of a command.`),
+      cwd: z.string().optional().describe(`Folder on the ${cw} (absolute or ~/…); default: the home folder.`),
       secret: z.boolean().optional().describe('true when the output holds a secret: it is neither returned nor stored.'),
       timeout_sec: z.number().int().min(1).max(MAX_MS / 1000).optional().describe('Stop it after this many seconds (default and most: 600).'),
-      mac: z.string().max(120).optional().describe(`Which Mac, when ${n} has several paired (its name, e.g. "MacBook Pro", or its id); default: the default Mac. An unknown or unclear name returns the list.`),
+      mac: z.string().max(120).optional().describe(`Which computer, when ${n} has several paired (its name, e.g. "MacBook Pro", or its id); default: the default one. An unknown or unclear name returns the list.`),
     },
     async (args) => {
       const task = getTask(taskId);
@@ -781,7 +787,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
         const ev = askMacCard(taskId, args.why, cmd, !online);
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
-        return text(`${n} gets a card to run this on their Mac${on}${online ? '' : ' (offline now: it runs when the Mac is back)'}. End your turn now. When it ran, the output and exit code come as the next message; when ${n} says no, that comes instead.`);
+        return text(`${n} gets a card to run this on their ${cw}${on}${online ? '' : ` (offline now: it runs when the ${cw} is back)`}. End your turn now. When it ran, the output and exit code come as the next message; when ${n} says no, that comes instead.`);
       }
       const by = autoBy(person);
       if (online) {
@@ -797,7 +803,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       }
       const ev = addEvent(taskId, {
         kind: 'ask',
-        question: `Waits for your computer${on} (offline now): ${args.why.trim()}`,
+        question: `Waits for your ${cw}${on} (offline now): ${args.why.trim()}`,
         // No options: when it ran, the card is answered and the agent goes on (a reply in the chat says no).
         options: [],
         links: [],
@@ -808,7 +814,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       outcome().ask = ev;
       updateTask(taskId, { status: 'input', pending: 'ask' });
       approveCardCommand(taskId, ev.id, 0, by);
-      return text(`${n}'s Mac${on} is offline now: the command waits and runs when the Mac is back. End your turn now. The output and exit code come as the next message.`);
+      return text(`${n}'s ${cw}${on} is offline now: the command waits and runs when the ${cw} is back. End your turn now. The output and exit code come as the next message.`);
     },
   );
 }

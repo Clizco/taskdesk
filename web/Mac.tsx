@@ -8,6 +8,7 @@ import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
+import { clientOs, computerName } from "./device.ts";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -43,7 +44,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
       .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
   const phoneButton = (id: string) => (
-    <button type="button" className="btn sm" data-tip="Send your phone a notification that opens this approval (fingerprint or face)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your phone: tap the notification, then Approve (fingerprint or face).", "No iPhone got it: open Taskdesk on the phone (Settings → Protected).")}>
+    <button type="button" className="btn sm" data-tip="Send your phone a notification that opens this approval (fingerprint or face)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your phone: tap the notification, then Approve (fingerprint or face).", "Your phone did not get it: open Taskdesk on the phone (Settings → Protected).")}>
       <I.phone /> Open on phone
     </button>
   );
@@ -72,7 +73,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
           </span>
           <span className="login-request-actions">
             {r.onMac && (
-              <button type="button" className="btn sm primary" data-tip="Show the unlock dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the unlock dialog opens there in a moment.", "The Mac is not connected or cannot approve this: use the phone.")}>
+              <button type="button" className="btn sm primary" data-tip="Show the unlock dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the unlock dialog opens there in a moment.", "Your computer is not connected or cannot approve this: use the phone.")}>
                 <I.fingerprint /> Approve with fingerprint or face
               </button>
             )}
@@ -275,7 +276,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
   };
   const tip = !guard
     ? "Its state shows when the computer is connected"
-    : `${guard.on ? `Nothing runs on the computer for the server without your approval: unlock on the computer${guard.paired ? " or on your paired phone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · iPhone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this iPhone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
+    : `${guard.on ? `Nothing runs on the computer for the server without your approval: unlock on the computer${guard.paired ? " or on your paired phone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · Phone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this phone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>
@@ -339,6 +340,10 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   const rows = real ? (real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online, host: real.host, since: real.since }] : [])).filter((m) => over.unpaired !== "*" && m.id !== over.unpaired) : [];
   const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
+  // Pairing works with a Mac for now: on another computer say so plainly instead of Mac steps.
+  const pairHint = clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : "Pairing a computer works with a Mac for now: open Taskdesk on your Mac with this server set, and it asks here once.";
+  // The paired computer by its platform ("Run on my Mac"), "computer" while none is paired.
+  const cw = computerName(rows.length ? (rows.find((m) => m.primary) ?? rows[0]).platform ?? "mac" : null);
   const auto = { ...(s?.auto ?? { on: false }), ...(over.auto !== undefined ? { on: over.auto } : {}) };
   const setAuto = useCallback((on: boolean) => void act(() => api.macAuto(on), { auto: on }), [act]);
   // A: run without asking (while no field has the focus).
@@ -391,14 +396,15 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                     <span className="team-state bad" />
                     <span className="set-label">No computer paired</span>
                   </div>
-                  <div className="mrow-note muted">Open Taskdesk on your computer with this server set: it asks here once.</div>
+                  <div className="mrow-note muted">{pairHint}</div>
                 </div>
               )}
               {rows.map((m) => (
-                <div className="mrow" key={m.id} data-tip={`Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Taskdesk runs on it${rows.length > 1 ? (m.primary ? " · Default Mac: run_on_mac uses it when no Mac is named" : " · Agents use it when they name it") : ""}`}>
+                <div className="mrow" key={m.id} data-tip={`Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Taskdesk runs on it${rows.length > 1 ? (m.primary ? " · Default: agents use it when they name no computer" : " · Agents use it when they name it") : ""}`}>
                   <div className="mrow-main">
                     <span className={`team-state ${m.online ? "ok" : "wait"}`} />
                     <span className="set-label">{m.host ?? m.name}</span>
+                    <span className="badge">{computerName(m.platform ?? "mac")}</span>
                     <span className={`badge ${m.online ? "ok" : ""}`}>{m.online ? "Connected" : "Offline"}</span>
                     {rows.length > 1 && m.primary && <span className="badge">Default</span>}
                     {m.online && m.since && <span className="mrow-usage">since {ago(m.since)}</span>}
@@ -414,7 +420,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
               ))}
               <label className="mrow set-row" data-tip="Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A">
                 <span className="set-label">
-                  Run on my computer without asking <kbd>A</kbd>
+                  Run on my {cw} without asking <kbd>A</kbd>
                 </span>
                 <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
               </label>

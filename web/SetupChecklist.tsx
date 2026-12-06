@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { I } from "./icons.tsx";
-import { SETUP_ITEMS_EVENT, progress, progressLine, stateLine, withBrowser } from "./setupItems.ts";
+import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, stateLine, withBrowser } from "./setupItems.ts";
+import { clientOs } from "./device.ts";
 
 const permission = () => (typeof Notification === "undefined" ? null : Notification.permission);
 
@@ -24,7 +25,7 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
       window.removeEventListener(SETUP_ITEMS_EVENT, load);
     };
   }, [load, pollMs]);
-  const items = data ? withBrowser(data.items, permission()) : [];
+  const items = data ? forDevice(withBrowser(data.items, permission()), clientOs()) : [];
   return [data ? { ...data, items } : null, setData, load];
 }
 

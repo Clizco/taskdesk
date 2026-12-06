@@ -12,6 +12,7 @@
 // run on my Mac / Don't run), unless the person switched on "Run on my Mac without asking" (settings macAuto): then it
 // runs at once (file writes and shell syntax too). Every run is logged (mac-log.jsonl: task, command, who approved, exit code, time; never
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
+import { type ComputerPlatform, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -44,7 +45,8 @@ const OUTPUT_MAX = 20_000;
 /** The person's key in mac.json and the connection map: their id, or "" in single-user mode. */
 const keyOf = (person: string | null) => person ?? '';
 
-export type MacNode = { id: string; name: string };
+/** A paired computer. `platform`: what it said in its hello (missing = a Mac: every computer paired before it was a Mac). */
+export type MacNode = { id: string; name: string; platform?: ComputerPlatform };
 export type PairedMac = MacNode & { pairedAt: number };
 export type PendingMac = MacNode & { at: number };
 type Saved = {
@@ -103,6 +105,20 @@ function pairedList(d: Saved, key: string): PairedMac[] {
   const legacy = d.macs[key];
   return legacy ? [legacy] : [];
 }
+/** Whether `person` has a computer paired (online or not). Pairing works with a Mac only today, so this decides whether
+ *  agents hear of "the Mac" at all (run_on_mac, the prompt's Mac line, `where: 'mac'`, the "my-mac" place). */
+export const hasPairedMac = (person: string | null | undefined) => pairedList(load(), keyOf(person ?? null)).length > 0;
+/** The platform of `person`'s paired computer (`macId`, else the default one); null when none is paired. */
+export function computerPlatform(person: string | null | undefined, macId?: string | null): ComputerPlatform | null {
+  const d = load();
+  const key = keyOf(person ?? null);
+  const list = pairedList(d, key);
+  if (!list.length) return null;
+  const id = macId ?? primaryIdOf(d, key);
+  return (list.find((m) => m.id === id) ?? list[0]).platform ?? 'mac';
+}
+/** "Mac", "PC", "Linux computer" for `person`'s paired computer; "computer" when none is paired. */
+export const computerWord = (person: string | null | undefined, macId?: string | null) => computerName(computerPlatform(person, macId));
 /** Default Mac id of `key` (the saved primary if still paired, else the first paired Mac). */
 function primaryIdOf(d: Saved, key: string): string | null {
   const list = pairedList(d, key);
@@ -503,7 +519,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   }, BEAT_MS);
   ws.on('message', (raw) => {
     heard();
-    let m: { t?: string; host?: string; version?: string; agent?: string; id?: string; exitCode?: number | null; output?: string; ms?: number; error?: string; d?: string; code?: number | null; signal?: string | null } & Partial<Record<keyof MacInfo, unknown>>;
+    let m: { t?: string; host?: string; version?: string; agent?: string; id?: string; exitCode?: number | null; output?: string; ms?: number; error?: string; d?: string; code?: number | null; signal?: string | null; platform?: unknown } & Partial<Record<keyof MacInfo, unknown>>;
     try {
       m = JSON.parse(String(raw));
     } catch {
@@ -529,8 +545,16 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       conn.host = typeof m.host === 'string' ? m.host.slice(0, 80) : node.name;
       conn.version = typeof m.version === 'string' ? m.version.slice(0, 40) : '';
       conn.agent = typeof m.agent === 'string' ? m.agent.slice(0, 80) : null;
+      const platform = normPlatform(m.platform);
+      if (platform) conn.node = node = { ...node, platform };
       const d = load();
-      if (pairedList(d, key).some((x) => x.id === node.id)) {
+      const mine = pairedList(d, key).find((x) => x.id === node.id);
+      if (mine && platform && (mine.platform ?? 'mac') !== platform) {
+        mine.platform = platform;
+        syncLegacy(d, key);
+        save(d);
+      }
+      if (mine) {
         // One channel per paired Mac: a new connection of this Mac replaces its old one, without disturbing other Macs.
         const map = connsOf(key);
         const old = map.get(node.id);
@@ -835,8 +859,9 @@ export function answerPairing(person: string | null, allow: boolean, macId?: str
     delete quiet[p.id];
     const now = Date.now();
     const existing = list.findIndex((m) => m.id === p.id);
-    if (existing >= 0) list[existing] = { id: p.id, name: p.name, pairedAt: now };
-    else list.push({ id: p.id, name: p.name, pairedAt: now });
+    const entry: PairedMac = { id: p.id, name: p.name, pairedAt: now, ...(p.platform ? { platform: p.platform } : {}) };
+    if (existing >= 0) list[existing] = entry;
+    else list.push(entry);
     (d.all ??= {})[key] = list;
     if (!d.primary?.[key]) (d.primary ??= {})[key] = p.id;
     delete d.lastGuard?.[guardKey(key, p.id)];
@@ -975,13 +1000,14 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
   const owner = getTask(taskId)?.owner ?? null;
   const pinned = cmd.mac && macStatus(owner).macs.length > 1 ? resolveMac(owner, cmd.mac) : null;
   const which = pinned?.ok ? ` (${pinned.name})` : '';
+  const cw = computerWord(owner, pinned?.ok ? pinned.id : null);
   return addEvent(taskId, {
     kind: 'ask',
-    question: `Run this on your computer${which}? ${why.trim()}`,
-    context: `${offline ? 'Your computer is offline now: approved, it runs when the computer is back. ' : ''}**Always run on my computer** runs it and lets your agents' commands for your computer run without asking from now on. Switch it off in ⇧D.`,
+    question: `Run this on your ${cw}${which}? ${why.trim()}`,
+    context: `${offline ? `Your ${cw} is offline now: approved, it runs when the ${cw} is back. ` : ''}**Always run on my ${cw}** runs it and lets your agents' commands for your ${cw} run without asking from now on. Switch it off in ⇧D.`,
     options: [
-      { label: 'Run on my computer', reply: 'mac-run' },
-      { label: 'Always run on my computer', reply: 'mac-always' },
+      { label: `Run on my ${cw}`, reply: 'mac-run' },
+      { label: `Always run on my ${cw}`, reply: 'mac-always' },
       { label: 'Don’t run', reply: 'mac-no' },
     ],
     links: [],

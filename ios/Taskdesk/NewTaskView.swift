@@ -285,13 +285,14 @@ struct SettingsView: View {
                         : store.showProtected ? "Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                 }
                 }
-                if Host.isServer {
+                // Only with a paired computer: pairing starts on the computer, and without one this page has nothing to do.
+                if Host.isServer, let m = mac, m.paired != nil {
                     Section {
                         NavigationLink { MacView() } label: {
                             HStack {
                                 Label("Your computer", systemImage: "laptopcomputer")
                                 Spacer()
-                                if let m = mac { Text(m.paired == nil ? "Not set up" : m.online == true ? "Connected" : "Offline").font(.caption).foregroundStyle(.secondary) }
+                                Text(m.online == true ? "Connected" : "Offline").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     } footer: {

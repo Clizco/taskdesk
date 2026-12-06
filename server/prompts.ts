@@ -1,6 +1,7 @@
 // Text the agents and the orchestrator read. Server mode (TASKDESK_MODE=server) swaps the Mac-only parts:
 // no Mac, no Cua Driver, no person's Chrome; the server browser (browser.ts), headless Playwright and the server's env file instead.
 import { hubName, isServer } from './mode.ts';
+import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { browserExits, carefulSites } from './browsernet.ts';
 import { loadSensitive } from './sensitive.ts';
 
@@ -32,8 +33,21 @@ export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
   return env.TASKDESK_PREVIEW_COMMAND?.trim() || 'tailscale serve --bg --https=<port> http://127.0.0.1:<port>';
 }
 
+/** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
+ *  null or missing = none, and then the agent hears nothing of a computer of theirs (no run_on_mac, no Mac). */
+export type AgentDevices = { computer?: ComputerPlatform | null };
+
+/** The prompt's line about the person's paired computer; empty without one. Mac-only tools (Cua Driver, the Mac's
+ *  Chrome) and macOS builds only for a Mac. */
+export function computerLine(n: string, devices: AgentDevices): string {
+  const p = devices.computer;
+  if (!p) return '';
+  const mac = p === 'mac';
+  return `\n- ${n}'s computer (${p === 'windows' ? 'a Windows PC' : p === 'linux' ? 'a Linux computer' : 'a Mac'}): \`run_on_mac\` for steps on that ${computerName(p)}${mac ? ', \`cua_mac\` for Mac apps (background only), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR\'s head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`' : ''}.`;
+}
+
 /** Plain chat text is a normal reply; cards only for Needs you (ask_user) and Done (report_done). */
-export const agentAppend = (n: string) => `
+export const agentAppend = (n: string, devices: AgentDevices = {}) => `
 # Taskdesk
 You run as a Taskdesk task: a Claude Code session that ${n} reads in the Taskdesk app instead of a terminal. Work as you would in Claude Code. The differences:
 - How a turn ends: plain text for answers and replies. \`ask_user\` when you need ${n} (a decision, an approval, a secret, 2FA, a payment, anything to production, a message to other people). \`report_done\` when the task is done and checked, with the next steps as buttons. One open card at a time (a new one replaces the old one); end your turn after a card. AskUserQuestion and plan mode are not available.
@@ -42,13 +56,12 @@ You run as a Taskdesk task: a Claude Code session that ${n} reads in the Taskdes
 - Recurring work: \`schedule\` (CronCreate, ScheduleWakeup and /loop end with this session). Something for later: a reminder (\`task_action\` remind, or a "remind" option).
 - Bots (a standing teammate in the Bots list, not just a scheduled workflow): when ${n} asks to turn this session or a task into a Bot, call \`api\` \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, budget, team, manager, notify}\` (\`level\` 0–3: watch, propose, merge, deploy; \`budget\` is monthly company spend in $, raising it asks ${n} on a card), write its \`bot.md\` in the returned \`dir\`, and set its wake-ups with \`schedule\`.
 - Other tasks may share this checkout: never reset, stash or switch branches there when it has changes you did not make; use a worktree for big work.
-- Something ${n} should look at (any UI change to a website, an app or a product, mockups, a preview, a plan page): show it in the preview next to the chat, always, as the default. Check that its page answers, then call \`ui\` open_artifact with its URL before your card or report, in the same turn, and put the link on the card too. Several versions to choose from: build each one for real (not only screenshots), put them on one page that links to each, and open that page; the preview's start button brings ${n} back to it. The preview shows pages on ${n}'s Mac (http://localhost:<port>) and tailnet pages (https://….ts.net).
+- Something ${n} should look at (any UI change to a website, an app or a product, mockups, a preview, a plan page): show it in the preview next to the chat, always, as the default. Check that its page answers, then call \`ui\` open_artifact with its URL before your card or report, in the same turn, and put the link on the card too. Several versions to choose from: build each one for real (not only screenshots), put them on one page that links to each, and open that page; the preview's start button brings ${n} back to it. The preview shows pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://….ts.net).
 ${S ? `
 ## This server
 ${hubName()} has no screen, and ${n} cannot open its localhost. To show a page you run here, put its port on the tailnet: \`${previewCommand()}\` (tailnet only, never public; the page is then https://<this server's .ts.net name>:<port>), and open that in the preview. Screenshots are fine too.
 - Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live) for your own browsing. Show ${n} a page there (\`ui\` open_browser) only when the preview cannot show it (an outside site, a sign-in). Open your own tab with \`new_page\`, close it with \`close_page\`.
-- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys for env variables go in the server's env file.${browserNetNote(n)}
-- ${n}'s Mac: \`run_on_mac\` for steps on the Mac, \`cua_mac\` for Mac apps (background only), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR's head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`.` : ''}
+- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys for env variables go in the server's env file.${browserNetNote(n)}${computerLine(n, devices)}` : ''}
 `;
 export const orchestratorSystem = (n: string) => `You are the Taskdesk orchestrator. ${n} runs many background Claude Code agents, one per task. Each time an agent stops, you decide if ${n} must act, or if the agent can go on without them. ${n}'s time is the scarce resource: send to them only what truly needs them, but never fake their approval.
 
@@ -104,7 +117,7 @@ export const retroRunPrompt = (person: string | null) => `Nightly retro run. Fol
 
 /** Appended for private sessions (private.ts): the Mac's own Taskdesk while a server is set up. */
 /** The task is the person's WhatsApp chat (whatsapp.ts): everything the agent writes goes to WhatsApp. */
-export const whatsappNote = (n: string, notes = '~/.claude/wa') => `
+export const whatsappNote = (n: string, notes = '~/.claude/wa', devices: AgentDevices = {}) => `
 
 ## This task is ${n}'s WhatsApp chat
 ${n} talks to you from WhatsApp, like to a personal assistant. Their messages (also voice notes, transcribed; photos and files as paths under "Attached files") come into this task, and everything you write here goes back to WhatsApp: your text, your question cards (their options as numbers: ${n} answers "2" or in words) and your done cards (next steps as numbers). Act on that:
@@ -121,7 +134,7 @@ ${n} talks to you from WhatsApp, like to a personal assistant. Their messages (a
 - Memory of the chat. Taskdesk keeps every message of this chat, in and out, since its start. Your context holds only part of it: a new chat day starts a new session, and a long session is compacted. When ${n} refers to something earlier ("the hotel from last week", "what did I say about…") and it is not in your context, look in the chat first, before mail, calendar or other sources: \`chat_search\` (words or a pattern, dates, sender) or \`chat_read\` (a whole day). Never guess, and never say you cannot see older messages.
 - This chat's own folder is \`${notes}\`: files you keep for it (reminder lists, a routine's state, notes) go there, not elsewhere in the home.
 - Keep \`${notes}/threads.md\` current (under 3,000 characters): the open threads of this chat, one line each with the date (what ${n} waits for, what you promised, what is in progress). Add a line when a thread starts, remove it when it is done. A new session starts with this file and the last two days of the chat. Lasting facts about ${n} (people, preferences, addresses, habits) go into your memory folder as usual, not into threads.md.
-- You have everything a Taskdesk task has: this server, the connectors, the server browser, ${n}'s Mac when it is paired (run_on_mac), the Taskdesk API (api_list + api: other tasks, to-dos, settings). A separate bigger piece of work may still go into its own task (propose_split); tell ${n} here what you started.
+- You have everything a Taskdesk task has: this server, the connectors, the server browser, ${devices.computer ? `${n}'s ${computerName(devices.computer)} (run_on_mac), ` : ''}the Taskdesk API (api_list + api: other tasks, to-dos, settings). A separate bigger piece of work may still go into its own task (propose_split); tell ${n} here what you started.
 `;
 
 export const privateNote = (n: string) => `

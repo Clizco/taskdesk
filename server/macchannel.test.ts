@@ -9,6 +9,7 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { z } from 'zod';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mac-'));
 const data = path.join(dir, 'data');
@@ -83,6 +84,47 @@ test('the first connection of a Mac only asks; the person allows it once', async
   await until(() => agent.macAgentStatus().state === 'connected', 'connected');
   assert.equal(mc.macConnected('ann'), true);
   assert.equal(mc.macStatus('ann').paired?.id, 'nMac');
+});
+
+test('the paired computer is named by the platform its hello said; without one an agent hears of no Mac at all', async () => {
+  const { normPlatform } = await import('../web/device.ts');
+  const { agentAppend } = await import('./prompts.ts');
+  const { agentDevices } = await import('./runner.ts');
+  const { taskdeskTools } = await import('./tools.ts');
+  const plat = normPlatform(process.platform)!;
+  assert.equal(mc.hasPairedMac('ann'), true);
+  assert.equal(mc.computerPlatform('ann'), plat, 'kept from the hello at pairing');
+  assert.equal(mc.macStatus('ann').macs[0].platform, plat);
+  assert.equal(mc.hasPairedMac('bob'), false);
+  assert.equal(mc.computerPlatform('bob'), null);
+
+  const bobTask = store.createTask({ prompt: 'no computer', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
+  const bobTools = taskdeskTools(bobTask.id, () => ({ ask: null, done: null }) as never);
+  assert.equal(bobTools.some((t) => t.name === 'run_on_mac'), false, 'no run_on_mac without a paired computer');
+  const bobText = JSON.stringify(bobTools.map((t) => [t.description, z.toJSONSchema(z.object(t.shape))]));
+  assert.doesNotMatch(bobText, /\bMac\b|my-mac|cua_mac/, 'no Mac in the tool texts');
+  const bobPrompt = agentAppend('Bob', agentDevices(bobTask));
+  assert.doesNotMatch(bobPrompt, /\bMac\b|run_on_mac|cua_mac|browser_mac/, 'no Mac line in the prompt');
+
+  const annTools = taskdeskTools(task.id, () => ({ ask: null, done: null }) as never);
+  const run = annTools.find((t) => t.name === 'run_on_mac');
+  assert.ok(run, 'run_on_mac with a paired computer');
+  const word = plat === 'mac' ? 'Mac' : plat === 'windows' ? 'PC' : 'Linux computer';
+  assert.match(run.description, new RegExp(`Ann's ${word}`));
+  const annPrompt = agentAppend('Ann', agentDevices(task));
+  assert.match(annPrompt, /Ann's computer \(a (Mac|Windows PC|Linux computer)\): `run_on_mac`/);
+  assert.equal(/cua_mac/.test(annPrompt), plat === 'mac', 'Cua Driver and macOS builds only for a Mac');
+});
+
+test('computer words in the prompt by platform: Mac tools only for a Mac', async () => {
+  const { computerLine } = await import('./prompts.ts');
+  assert.equal(computerLine('Ann', {}), '');
+  assert.equal(computerLine('Ann', { computer: null }), '');
+  assert.match(computerLine('Ann', { computer: 'mac' }), /Ann's computer \(a Mac\): `run_on_mac` for steps on that Mac, `cua_mac`.*macOS builds/);
+  const pc = computerLine('Ann', { computer: 'windows' });
+  assert.match(pc, /Ann's computer \(a Windows PC\): `run_on_mac` for steps on that PC\./);
+  assert.doesNotMatch(pc, /cua_mac|browser_mac|macOS/);
+  assert.match(computerLine('Ann', { computer: 'linux' }), /a Linux computer\): `run_on_mac` for steps on that Linux computer\./);
 });
 
 test('a card command runs on the Mac after the click; the agent gets output and exit code', async () => {
