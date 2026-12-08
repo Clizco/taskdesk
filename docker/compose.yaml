@@ -18,6 +18,9 @@ services:
     volumes:
       - taskdesk-data:/srv/taskdesk
       - taskdesk-home:/home/taskdesk
+    # It needs no Linux capabilities and never gains privileges (Tailscale runs in userspace).
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 
 volumes:
   taskdesk-data:
