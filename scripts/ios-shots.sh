@@ -529,15 +529,15 @@ const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
 if (!ev.some((e) => e.kind === "user" && e.text === "Acme Support")) { console.error("text ask: no reply", JSON.stringify(ev.filter((e) => e.kind === "user"))); process.exit(1); }
 if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card not answered"); process.exit(1); }
 console.log("text ask: reply sent, card answered");'
+# Lane 1's last shots (as before the lanes, on the first simulator, while the other lanes still work): these switch
+# the app to its in-app demo, and the issue page did not open on a fresh simulator of lane 3. Single lane: after all.
+[ "$LANES" -gt 1 ] && issue_shots
 LANE_FAIL=0
 for i in ${PIDS[@]+"${!PIDS[@]}"}; do
   wait "${PIDS[$i]}" || { echo "lane $((i + 2)) failed"; LANE_FAIL=1; }
   sed "s/^/[lane $((i + 2))] /" "$OUT/lane-$((i + 2)).log"
 done
-[ "$LANES" -gt 1 ] || { lane2; lane3; }
-# Last, on the first simulator (as before the lanes): these switch the app to its in-app demo, and the issue page
-# did not open on a fresh simulator of lane 3.
-issue_shots
+[ "$LANES" -gt 1 ] || { lane2; lane3; issue_shots; }
 for d in ${EXTRA[@]+"${EXTRA[@]}"}; do xcrun simctl shutdown "$d" 2>/dev/null || true; xcrun simctl delete "$d" 2>/dev/null || true; done
 rm -f "$OUT"/lane-*.log "$OUT"/boot-*.log
 cat "$OUT/server.log"
