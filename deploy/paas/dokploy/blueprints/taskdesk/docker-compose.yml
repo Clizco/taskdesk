@@ -1,0 +1,23 @@
+# dokploy: allow-host-ports — 3478/udp is STUN for the Taskdesk network (Headscale); it is UDP, Traefik cannot route it.
+# Taskdesk on its own Taskdesk network (no Tailscale account). The domain (template.toml) reaches only Headscale on
+# port 8080, never the web UI. Use your own domain with HTTPS on: devices need TLS. The join code is in the logs.
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    restart: unless-stopped
+    environment:
+      TASKDESK_NETWORK: mesh
+      TASKDESK_MESH_TLS: proxy
+      TASKDESK_MESH_HOST: ${TASKDESK_MESH_HOST}
+    ports:
+      - "3478:3478/udp"
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m
+
+volumes:
+  taskdesk-data: {}
+  taskdesk-home: {}

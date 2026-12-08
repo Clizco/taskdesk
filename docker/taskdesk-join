@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A one-time join code for the Taskdesk network in the container (TASKDESK_NETWORK=mesh): one device of the owner,
+# valid 30 minutes, with a QR code for the phone app.
+#
+#   docker exec <container> taskdesk-join      (or in the platform's terminal for the container: taskdesk-join)
+#
+# Once a device is in, the app's Settings › Taskdesk network makes the next codes.
+set -euo pipefail
+# shellcheck source=docker/mesh.sh
+. /usr/local/lib/taskdesk/mesh.sh
+case "${1:-}" in
+  "") ;;
+  -h | --help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "taskdesk-join takes no arguments (a container serves one person)" >&2; exit 2 ;;
+esac
+[ "$(id -u)" != 0 ] || { echo "run it as the user taskdesk (docker exec runs as it by default)" >&2; exit 1; }
+[ -S "$MESH_SOCK" ] || { echo "the Taskdesk network is not running in this container (TASKDESK_NETWORK=mesh)" >&2; exit 1; }
+mesh_join_code

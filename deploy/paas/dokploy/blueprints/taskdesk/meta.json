@@ -1,0 +1,13 @@
+{
+  "id": "taskdesk",
+  "name": "Taskdesk",
+  "version": "latest",
+  "description": "Background coding agents (Claude Code, Codex) on your own server. Reached from the Taskdesk desktop and phone apps over the server's own private network (Headscale inside); the web UI is never public.",
+  "logo": "taskdesk.svg",
+  "links": {
+    "github": "https://github.com/taskdeskdev/taskdesk",
+    "website": "https://taskdesk.dev",
+    "docs": "https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#dokploy"
+  },
+  "tags": ["ai", "agents", "developer-tools", "self-hosted"]
+}

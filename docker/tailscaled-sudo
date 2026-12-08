@@ -1,0 +1,8 @@
+#!/bin/sh
+# Not sudo. tailscaled (only its PATH has this) asks `sudo --other-user=<name> --list tailscale` before a non-root
+# caller may `tailscale serve` to a unix socket (Tailscale's "local admin" check, ipn/ipnserver/actor.go; <name> is the
+# user's GECOS name, which the Dockerfile sets to the login name). In this container every caller tailscaled accepts is
+# tailscaled's own user, which can already do everything tailscaled can, so the answer to exactly that question for
+# that user is yes. Everything else: no. There is no real sudo in the image.
+[ "$#" = 3 ] && [ "$1" = "--other-user=$(id -un)" ] && [ "$2" = --list ] && [ "$3" = tailscale ] && exit 0
+exit 1

@@ -1,0 +1,10 @@
+variables = {}
+
+[config]
+domains = []
+mounts = []
+
+[config.env]
+TS_AUTHKEY = ""
+TS_HOSTNAME = "taskdesk"
+TASKDESK_ALLOWED_LOGINS = ""

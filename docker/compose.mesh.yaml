@@ -1,0 +1,36 @@
+# Taskdesk in a container on its own Taskdesk network, no Tailscale account (docs/deploy.md, "Run with Docker", and
+# docs/mesh.md). For a plain Docker host without a reverse proxy (a VPS, Portainer, Hostinger's Docker Manager):
+# Headscale in the container gets its own Let's Encrypt certificate on port 443.
+#
+#   TASKDESK_MESH_HOST=203-0-113-7.sslip.io docker compose -f compose.mesh.yaml up -d
+#   docker compose -f compose.mesh.yaml logs -f taskdesk     # the join code (and a QR code for the phone app)
+#
+# TASKDESK_MESH_HOST: a name that points at this server, e.g. your own (taskdesk.example.com, an A record) or the
+# server's public IPv4 with dashes plus .sslip.io (no domain needed). Ports 443/tcp and 3478/udp must reach the server.
+# Behind Coolify, Dokploy or Easypanel use their templates instead (deploy/paas): their proxy ends TLS there.
+#
+# The only published port is Headscale's (the network's coordination server and relay). The web UI is never published:
+# Taskdesk has no password of its own, so only the owner's devices on the network reach it (desktop or phone app).
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    restart: unless-stopped
+    environment:
+      TASKDESK_NETWORK: mesh
+      TASKDESK_MESH_TLS: acme
+      TASKDESK_MESH_HOST: ${TASKDESK_MESH_HOST:?set TASKDESK_MESH_HOST to a name that points at this server, e.g. 203-0-113-7.sslip.io}
+    ports:
+      - "443:8443/tcp"      # Headscale: control and relay over HTTPS, Let's Encrypt (TLS-ALPN-01)
+      - "3478:3478/udp"     # STUN, for direct connections
+      - "41642:41642/udp"   # the server's node, for direct connections (optional)
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+    # It needs no Linux capabilities and never gains privileges.
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m  # the service drains working agents for up to 30 s (TASKDESK_DRAIN_SECONDS)
+
+volumes:
+  taskdesk-data:
+  taskdesk-home:

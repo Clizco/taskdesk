@@ -1,0 +1,57 @@
+{
+  "version": "3",
+  "templates": [
+    {
+      "id": 1,
+      "type": 3,
+      "title": "Taskdesk (Taskdesk network)",
+      "description": "Background coding agents on your own server, reached from the Taskdesk desktop and phone apps over the server's own private network. No Tailscale account.",
+      "note": "Headscale in the container gets its own Let's Encrypt certificate: ports 443/tcp and 3478/udp must reach this host, and nothing else may use 443 here. The web UI is never published. The join code for the desktop or phone app is in the container's logs; a new one: the container's console, <code>taskdesk-join</code>. Guide: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#portainer",
+      "categories": ["Developer tools", "AI"],
+      "platform": "linux",
+      "logo": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/icon-512.png",
+      "repository": {
+        "url": "https://github.com/taskdeskdev/taskdesk",
+        "stackfile": "docker/compose.mesh.yaml"
+      },
+      "env": [
+        {
+          "name": "TASKDESK_MESH_HOST",
+          "label": "Public name of this host",
+          "description": "A name that points at this host: your own (taskdesk.example.com) or its public IPv4 with dashes plus .sslip.io (203-0-113-7.sslip.io)."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": 3,
+      "title": "Taskdesk (Tailscale)",
+      "description": "Background coding agents on your own server, reached only over your Tailscale network. No published port.",
+      "note": "Open https://&lt;hostname&gt;.&lt;your tailnet&gt;.ts.net/ from a device on your tailnet (HTTPS certificates on in the tailnet's DNS settings). Without an auth key, the sign-in link is in the container's logs. Guide: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#portainer",
+      "categories": ["Developer tools", "AI"],
+      "platform": "linux",
+      "logo": "https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/web/public/icon-512.png",
+      "repository": {
+        "url": "https://github.com/taskdeskdev/taskdesk",
+        "stackfile": "docker/compose.yaml"
+      },
+      "env": [
+        {
+          "name": "TS_AUTHKEY",
+          "label": "Tailscale auth key (optional)",
+          "description": "A one-off, pre-approved auth key. Empty: open the sign-in link in the container's logs."
+        },
+        {
+          "name": "TS_HOSTNAME",
+          "label": "Name on the tailnet",
+          "default": "taskdesk"
+        },
+        {
+          "name": "TASKDESK_ALLOWED_LOGINS",
+          "label": "Allowed Tailscale logins (optional)",
+          "description": "Comma list. Empty: the login that owns the node. Required with a tagged auth key."
+        }
+      ]
+    }
+  ]
+}

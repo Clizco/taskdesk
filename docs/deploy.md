@@ -134,8 +134,20 @@ the timer off.
 
 Taskdesk also comes as a container image, `ghcr.io/taskdeskdev/taskdesk` (linux/amd64 and linux/arm64; `:latest` is
 the newest release, `:beta` the newest beta, `:X.Y.Z` one version). It is the server mode of this page for one person
-on a machine that already runs Docker (a home server, a NAS, a box with Dokploy or Coolify). It needs a Tailscale
-account: the image brings no Taskdesk network.
+on a machine that already runs Docker: a home server, a NAS, a VPS, or a Docker platform such as Coolify, Dokploy,
+Easypanel, Portainer or Hostinger's Docker Manager (one-click steps below).
+
+Taskdesk has no password of its own: the network is the login. So the web UI is never published, and the image
+reaches you in one of two ways (`TASKDESK_NETWORK`):
+
+| | Tailscale (`tailscale`, the default) | Taskdesk network (`mesh`) |
+| --- | --- | --- |
+| You need | a Tailscale account | nothing else; a domain or `<ip>.sslip.io` |
+| You open it with | any browser on your tailnet | the desktop app or the phone app (a join code) |
+| Public ports | none | Headscale only: HTTPS (behind the platform's proxy, or 443) and 3478/udp |
+| Who gets in | the Tailscale logins in `TASKDESK_ALLOWED_LOGINS` (default: the node's owner) | only your own devices (`owner@taskdesk.invalid`) |
+
+### With Tailscale
 
 ```yaml
 # docker/compose.yaml
@@ -152,6 +164,7 @@ services:
       - taskdesk-home:/home/taskdesk
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m
 volumes:
   taskdesk-data:
   taskdesk-home:
@@ -165,30 +178,117 @@ docker compose logs -f taskdesk   # the sign-in link (without TS_AUTHKEY), then:
 Turn on HTTPS certificates in your tailnet once (Tailscale admin console › DNS), then open the address from the logs
 on a device in your tailnet. The welcome tour connects your model account and GitHub, as on any server.
 
-How it is protected:
+### With the Taskdesk network (no Tailscale account)
 
-- **No published port.** The service listens on 127.0.0.1 inside the container only. Tailscale runs inside the
-  container (userspace networking: no root, no `NET_ADMIN`, no `/dev/net/tun`) and puts the web UI on your tailnet
-  with `tailscale serve`. Do not add `ports:` and do not put a public reverse proxy or Tailscale Funnel in front:
-  Taskdesk has no password of its own, the network is the login, and whoever reaches the web UI can run commands.
+The same network as a server install's ([mesh.md](mesh.md)), inside the container: Headscale (the network's
+coordination server and relay) and the server's own node, both as the unprivileged user. Headscale is the only thing
+with a public port; the web UI and the phone listener are only on the network, for your own devices.
+
+- **Behind a platform's reverse proxy** (Coolify, Dokploy, Easypanel; `TASKDESK_MESH_TLS=proxy`, the default): give
+  the container's port **8080** a domain **with HTTPS**, set `TASKDESK_MESH_HOST` to that name, and publish
+  `3478/udp`. The proxy must pass HTTP upgrades through (Traefik and Caddy do, nothing to set).
+- **On a plain Docker host** (`TASKDESK_MESH_TLS=acme`): Headscale gets its own Let's Encrypt certificate.
+  [`docker/compose.mesh.yaml`](../docker/compose.mesh.yaml) publishes `443:8443/tcp` and `3478/udp`:
+
+```bash
+TASKDESK_MESH_HOST=203-0-113-7.sslip.io docker compose -f compose.mesh.yaml up -d   # your IPv4 with dashes, or your domain
+docker compose -f compose.mesh.yaml logs -f taskdesk                                # the join code and its QR code
+```
+
+The log shows a join code (one device, 30 minutes) with a QR code, and a fresh one every 30 minutes until your first
+device is in. Paste it into the desktop app's start page, or scan it with the phone app. A new code any time:
+`docker exec <container> taskdesk-join` (or `taskdesk-join` in the platform's terminal for the container), or the
+app's Settings › Taskdesk network once one device is in. The log also says when `https://<TASKDESK_MESH_HOST>` answers;
+devices cannot join before it does.
+
+### One click on Docker platforms
+
+Ready-made templates are in [`deploy/paas/`](../deploy/paas) (each folder has a `SUBMIT.md` with the platform's own
+format and how to submit it to its catalog). Until they are in the catalogs, paste them:
+
+#### Coolify
+
+Project › New resource › Docker Compose Empty, paste
+[`taskdesk.yaml`](../deploy/paas/coolify/templates/compose/taskdesk.yaml) (Taskdesk network) or
+[`taskdesk-tailscale.yaml`](../deploy/paas/coolify/templates/compose/taskdesk-tailscale.yaml). Taskdesk network: set
+the service's domain with `https://` (port 8080 is in the file), Deploy, open the logs for the join code. Tailscale:
+put `TS_AUTHKEY` in Environment Variables (or use the sign-in link in the logs), Deploy.
+
+#### Dokploy
+
+Create Service › Compose, paste [`blueprints/taskdesk/docker-compose.yml`](../deploy/paas/dokploy/blueprints/taskdesk/docker-compose.yml),
+then Domains › Add Domain: service `taskdesk`, port 8080, **your own domain with HTTPS** (the generated `traefik.me`
+domain is plain HTTP and does not work), and `TASKDESK_MESH_HOST` in Environment to the same name. Deploy, open the
+logs for the join code. For Tailscale: [`blueprints/taskdesk-tailscale`](../deploy/paas/dokploy/blueprints/taskdesk-tailscale).
+
+#### Easypanel
+
+Create the app from the [template](../deploy/paas/easypanel/templates/taskdesk) ("create from schema"), or by hand: an
+App with image `ghcr.io/taskdeskdev/taskdesk`, Environment `TASKDESK_NETWORK=mesh` and
+`TASKDESK_MESH_HOST=$(PRIMARY_DOMAIN)`, the service's domain on port 8080 (Easypanel's own domains have HTTPS), port
+3478 UDP, volumes on `/srv/taskdesk` and `/home/taskdesk`. With a Tailscale auth key in the template it joins your
+tailnet instead and gets no domain.
+
+#### Portainer
+
+Settings › App Templates URL:
+`https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/deploy/paas/portainer/templates.json`, then App
+Templates › Taskdesk. Or Stacks › Add stack › Repository with `https://github.com/taskdeskdev/taskdesk` and the compose
+path `docker/compose.mesh.yaml` (set `TASKDESK_MESH_HOST`; 443/tcp and 3478/udp must be free and reach the host) or
+`docker/compose.yaml`.
+
+#### Hostinger (Docker Manager)
+
+VPS › Docker Manager › Compose › Compose from URL:
+`https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/docker/compose.yaml` (Tailscale: the sign-in link is in
+the logs) or `…/docker/compose.mesh.yaml` (write your `TASKDESK_MESH_HOST` into the YAML preview, open 443/tcp and
+3478/udp in the VPS firewall).
+
+#### CapRover
+
+Tailscale only: One-Click Apps › ">> TEMPLATE <<", paste [`taskdesk.yml`](../deploy/paas/caprover/taskdesk.yml). It is
+not a web app in CapRover (no domain, on purpose). CapRover runs apps as Swarm services and ignores `cap_drop` and
+`security_opt`; the container still runs unprivileged and the image has no setuid files. No Taskdesk network template
+for CapRover: its HTTPS is turned on by hand after the deploy and it was not tried
+([why](../deploy/paas/caprover/SUBMIT.md)).
+
+### How it is protected
+
+- **No published web UI.** The service listens on 127.0.0.1 inside the container only. Tailscale runs inside the
+  container (userspace networking: no root, no `NET_ADMIN`, no `/dev/net/tun`) and hands the web UI to the network
+  with `tailscale serve`. Do not add a port for it and do not put a public reverse proxy or Tailscale Funnel in front:
+  whoever reaches the web UI can run commands. With the Taskdesk network the platform's domain reaches Headscale on
+  8080 only, never the UI.
 - **Only your logins.** `TASKDESK_ALLOWED_LOGINS` (comma list) names the Tailscale logins that may use it; without it,
   the login that owns the node. A node from a tagged auth key has no owner, so the variable is required there and the
-  container does not start without it. Any other device of the tailnet gets 403.
-- **Not root.** Everything runs as the user `taskdesk` (uid 10001) with no Linux capabilities; the app is read only.
+  container does not start without it. Any other device of the tailnet gets 403. On the Taskdesk network it is always
+  your own Headscale user: another user's device that reaches the node gets 403 too.
+- **Not root.** Everything runs as the user `taskdesk` (uid 10001) with no Linux capabilities; the app is read only and
+  no file in the image is setuid or setgid.
 - **Keys from the environment or the welcome tour only.** Nothing secret is in the image. `TS_AUTHKEY` is dropped
   before the service starts, but it stays in the container's configuration (`docker inspect`), so use a one-off key.
-  Agents run as the same user as the service: like on any single-person server they can read what the service reads.
-- **Your data in two volumes:** `/srv/taskdesk` (tasks, settings, tokens, Tailscale's state) and `/home/taskdesk` (the
-  agents' home: repositories, `~/.claude`). Back them up; a new image keeps them.
+  Agents run as the same user as the service: like on any single-person server they can read what the service reads,
+  and here also Headscale's and Tailscale's state (they could add a device to the network or take the node off it).
+- **Your data in two volumes:** `/srv/taskdesk` (tasks, settings, tokens, Tailscale's and Headscale's state) and
+  `/home/taskdesk` (the agents' home: repositories, `~/.claude`). Back them up; a new image keeps them.
 
-Updates: pull a new image (`docker compose pull && docker compose up -d`); the image never updates itself, and the
-update timer of a normal server install is not part of it. Not in the image yet: the server browser (and with it
-website logins and payments), Docker for the agents, several people on one server, and the phone app's direct
-listener (the phone app works through the web address). For all of that, install on a VM as above.
+### What the container does not have (use a VM install when you need it)
 
-Without Tailscale, `TASKDESK_NETWORK=none` starts it for a test: it then answers only inside the container
+| | Server install (above) | Container |
+| --- | --- | --- |
+| Server browser (website logins, payments, the live view) | yes | no (`TASKDESK_BROWSER=off`) |
+| Several people on one server, teams, Bots of a team | yes | no: one person |
+| Docker for the agents | yes | no (the Docker socket would be root on the host) |
+| Updates | by itself every 5 minutes, Update now in the app | pull a new image (`docker compose pull && docker compose up -d`, or the platform's Redeploy) |
+| Tailscale and Headscale as their own users | yes | no: same user as the service and the agents |
+| Phone app | yes | yes (Taskdesk network: its join code; Tailscale: through the web address) |
+
+If any of the first four matter, install on a VM as at the top of this page; it takes the same few minutes.
+
+Without a network, `TASKDESK_NETWORK=none` starts it for a test: it then answers only inside the container
 (`docker exec <container> curl -H 'Host: 127.0.0.1' http://127.0.0.1:5270/`). Build it yourself with
-`docker build -t taskdesk .` in this repository.
+`docker build -t taskdesk .` in this repository; `scripts/docker-mesh-check.sh taskdesk` checks the Taskdesk network
+end to end behind Traefik (or `PROXY=caddy`).
 
 ## When something is off
 

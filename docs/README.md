@@ -4,7 +4,7 @@
 
 Pick one:
 
-- **Your own server (recommended).** Taskdesk runs on a Linux server (Ubuntu 24.04) in your tailnet, agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. One line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server". Already run Docker? The same server mode as a container image, over Tailscale: [deploy.md](deploy.md#run-with-docker).
+- **Your own server (recommended).** Taskdesk runs on a Linux server (Ubuntu 24.04) in your tailnet, agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. One line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server". Already run Docker? The same server mode as a container image, over Tailscale or its own Taskdesk network, with one-click templates for Coolify, Dokploy, Easypanel, Portainer and Hostinger: [deploy.md](deploy.md#run-with-docker).
 - **This Mac only (not recommended).** Taskdesk, its agents and your browser all run on your Mac. We strongly advise against it: far more knobs to turn than you will want, agents stop when the Mac sleeps, and passwords, payments, protected mail and SMS codes need a server. For the full experience, use a server. Needs macOS, Node 22.18+, pnpm and one engine (Claude Code, Codex, Antigravity, an OpenRouter key or a local model): [SETUP.md](../SETUP.md).
 
 Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).

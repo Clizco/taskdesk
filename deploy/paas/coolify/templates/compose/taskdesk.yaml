@@ -1,0 +1,27 @@
+# documentation: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#coolify
+# slogan: Background coding agents on your own server, reached from the desktop and phone apps over its own private network.
+# category: ai
+# tags: ai, agents, claude, coding, automation, headscale
+# logo: svgs/taskdesk.svg
+# port: 8080
+
+# Taskdesk on its own Taskdesk network (no Tailscale account). The domain Coolify gives this service reaches only
+# Headscale (the network's coordination server and relay) on port 8080; the web UI is never on it. Set the domain
+# with https:// (Headscale's clients need TLS). Then open the logs for the join code and paste it into the desktop app
+# (or scan its QR code with the phone app). A new code: the service's terminal, `taskdesk-join`.
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    environment:
+      - SERVICE_URL_TASKDESK_8080
+      - TASKDESK_NETWORK=mesh
+      - TASKDESK_MESH_TLS=proxy
+      - TASKDESK_MESH_HOST=${SERVICE_URL_TASKDESK}
+    ports:
+      - "3478:3478/udp"
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m

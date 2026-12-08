@@ -1,0 +1,13 @@
+{
+  "id": "taskdesk-tailscale",
+  "name": "Taskdesk (Tailscale)",
+  "version": "latest",
+  "description": "Background coding agents (Claude Code, Codex) on your own server, reached only over your Tailscale network. No domain, no public port.",
+  "logo": "taskdesk.svg",
+  "links": {
+    "github": "https://github.com/taskdeskdev/taskdesk",
+    "website": "https://taskdesk.dev",
+    "docs": "https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#dokploy"
+  },
+  "tags": ["ai", "agents", "developer-tools", "tailscale"]
+}

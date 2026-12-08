@@ -21,6 +21,7 @@ services:
     # It needs no Linux capabilities and never gains privileges (Tailscale runs in userspace).
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m  # the service drains working agents for up to 30 s (TASKDESK_DRAIN_SECONDS)
 
 volumes:
   taskdesk-data:

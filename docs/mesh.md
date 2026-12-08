@@ -54,6 +54,9 @@ What each app still needs (separate pieces of work):
 
 ## Server setup
 
+In the container image the same parts run inside the container, as the unprivileged user, without systemd: `TASKDESK_NETWORK=mesh`, `docker/mesh.sh` (Headscale behind the platform's TLS proxy on 8080 or with its own certificate on 8443, the node, `taskdesk-join`), docs/deploy.md "With the Taskdesk network". The rest of this section is the server install.
+
+
 ```bash
 sudo ./scripts/server/mesh.sh                       # public name <ip>.sslip.io
 sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh

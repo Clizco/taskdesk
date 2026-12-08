@@ -4,8 +4,11 @@
 # Safe by default: the service listens on 127.0.0.1 inside the container only, as on every server install, and the
 # image publishes no HTTP port. People reach it through Tailscale, which runs inside the container (userspace
 # networking: no root, no /dev/net/tun) and puts the web UI on the tailnet with `tailscale serve`, only for the
-# Tailscale logins in TASKDESK_ALLOWED_LOGINS (by default the login that owns the node). Never put a public reverse
-# proxy in front of it: Taskdesk has no password of its own, the network is the login (docs/security-model.md).
+# Tailscale logins in TASKDESK_ALLOWED_LOGINS (by default the login that owns the node). Or, without a Tailscale
+# account, TASKDESK_NETWORK=mesh: the Taskdesk network (docs/mesh.md), Headscale in this container and the server's
+# own node on it; the platform's proxy reaches only Headscale, devices join with a one-time code (taskdesk-join).
+# Never put a public reverse proxy in front of the web UI: Taskdesk has no password of its own, the network is the
+# login (docs/security-model.md).
 
 # Tailscale's own static binaries, from its official image.
 FROM tailscale/tailscale:v1.104.7 AS tailscale
@@ -40,14 +43,21 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o 
       > /etc/apt/sources.list.d/github-cli.list \
     && apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
+# Headscale for TASKDESK_NETWORK=mesh (the Taskdesk network, docs/mesh.md): the same pinned version and SHA-256 as a
+# server install (scripts/install-headscale.sh).
+COPY scripts/install-headscale.sh /tmp/install-headscale.sh
+RUN /tmp/install-headscale.sh && rm /tmp/install-headscale.sh
 
 # The service user (uid 10001). The node image's own `node` user goes, so no other login user is left.
 RUN userdel -r node 2>/dev/null; groupadd --gid 10001 taskdesk \
-    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/taskdesk --shell /bin/bash taskdesk \
+    && useradd --uid 10001 --gid 10001 --comment taskdesk --create-home --home-dir /home/taskdesk --shell /bin/bash taskdesk \
     && install -d -o taskdesk -g taskdesk -m 0750 /srv/taskdesk /srv/taskdesk/data /srv/taskdesk/tailscale \
     && install -d -o taskdesk -g taskdesk -m 0700 /run/taskdesk \
     && install -d -o taskdesk -g taskdesk -m 0755 /run/tailscale \
-    && install -d -m 1777 /run/lock/taskdesk-heavy
+    && install -d -m 1777 /run/lock/taskdesk-heavy \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+# (The last step drops every setuid/setgid bit: nothing in the image can gain root, also on platforms that ignore
+# no-new-privileges, such as Easypanel and CapRover.)
 
 # The app: root-owned, read only for the service (updates come with a new image, never from inside the container).
 COPY --from=build --chown=root:root /app /opt/taskdesk/app
@@ -59,6 +69,10 @@ RUN cp -a /opt/taskdesk/app/kit /opt/taskdesk/kit && rm -rf /opt/taskdesk/kit/te
     && npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CC}" \
     && npm cache clean --force && claude --version
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/taskdesk-entrypoint
+COPY --chmod=0755 docker/mesh.sh /usr/local/lib/taskdesk/mesh.sh
+COPY --chmod=0755 docker/taskdesk-join /usr/local/bin/taskdesk-join
+COPY --chmod=0755 docker/taskdesk-headscale /usr/local/bin/taskdesk-headscale
+COPY --chmod=0755 docker/tailscaled-sudo /usr/local/lib/taskdesk/tailscaled-path/sudo
 
 ENV TASKDESK_MODE=server \
     TASKDESK_DATA=/srv/taskdesk/data \
@@ -76,7 +90,8 @@ USER taskdesk
 WORKDIR /opt/taskdesk/app
 # /srv/taskdesk: tasks, settings, tokens and Tailscale's state. /home/taskdesk: the agents' home (repos, ~/.claude).
 VOLUME ["/srv/taskdesk", "/home/taskdesk"]
-# No EXPOSE: nothing in this image is meant to be published (see the top of this file).
+# No EXPOSE: the web UI is never published (see the top of this file). Only with TASKDESK_NETWORK=mesh does a port
+# go out, and it is Headscale's (8080 behind the platform's proxy, or 8443 with its own certificate), never the UI.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 \
   CMD curl -fsS -o /dev/null -H 'Host: 127.0.0.1' "http://127.0.0.1:${TASKDESK_PORT}/" || exit 1
 STOPSIGNAL SIGTERM

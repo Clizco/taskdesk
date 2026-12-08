@@ -1,0 +1,13 @@
+[variables]
+main_domain = "${domain}"
+
+[config]
+mounts = []
+
+[config.env]
+TASKDESK_MESH_HOST = "${main_domain}"
+
+[[config.domains]]
+serviceName = "taskdesk"
+port = 8080
+host = "${main_domain}"

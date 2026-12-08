@@ -1,0 +1,45 @@
+captainVersion: 5
+services:
+    # Taskdesk on your tailnet (Tailscale inside the container, userspace: no privileges). Not a web app on purpose:
+    # Taskdesk has no password of its own, so CapRover's nginx must never route to it.
+    $$cap_appname:
+        image: ghcr.io/taskdeskdev/taskdesk:$$cap_taskdesk_version
+        environment:
+            TASKDESK_NETWORK: tailscale
+            TS_AUTHKEY: $$cap_ts_authkey
+            TS_HOSTNAME: $$cap_appname
+            TASKDESK_ALLOWED_LOGINS: $$cap_allowed_logins
+        volumes:
+            - $$cap_appname-data:/srv/taskdesk
+            - $$cap_appname-home:/home/taskdesk
+        caproverExtra:
+            notExposeAsWebApp: 'true'
+caproverOneClickApp:
+    variables:
+        - id: $$cap_taskdesk_version
+          label: Taskdesk version
+          defaultValue: latest
+          description: An image tag of ghcr.io/taskdeskdev/taskdesk (a release such as 0.4.0, or latest).
+        - id: $$cap_ts_authkey
+          label: Tailscale auth key
+          defaultValue: ''
+          description: A one-off, pre-approved auth key (useless after the first start). Empty = open the sign-in link in the app's logs.
+        - id: $$cap_allowed_logins
+          label: Allowed Tailscale logins (optional)
+          defaultValue: ''
+          description: Comma list. Empty = the login that owns the node. Required with a tagged auth key.
+    instructions:
+        start: |-
+            Taskdesk runs background coding agents (Claude Code, Codex) on your server.
+
+            It is reached only over your Tailscale network, never through CapRover's domain: Taskdesk has no password of its own.
+            Turn on HTTPS certificates in your tailnet's DNS settings first.
+        end: |-
+            Done. Open the app's logs (Deployment › View logs) for the sign-in link if you gave no auth key, then open
+            https://$$cap_appname.<your tailnet>.ts.net/ on a device in your tailnet.
+
+            CapRover ignores cap_drop and security_opt; the image runs as an unprivileged user and has no setuid files.
+    displayName: Taskdesk
+    isOfficial: false
+    description: Background coding agents on your own server, reached over your Tailscale network only.
+    documentation: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#caprover

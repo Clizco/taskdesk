@@ -10,7 +10,8 @@ name: Container image
 # successful Promote run and publishes the newest release and the newest beta when GHCR does not have them yet.
 # By hand: gh workflow run container.yml -f tag=v0.3.1
 #
-# Pull requests that change the image: an amd64 build and a smoke test (healthcheck), nothing is pushed.
+# Pull requests that change the image: an amd64 build, a smoke test (healthcheck) and the Taskdesk network end to end
+# (scripts/docker-mesh-check.sh), nothing is pushed.
 on:
   push:
     tags:
@@ -29,6 +30,8 @@ on:
       - Dockerfile
       - .dockerignore
       - docker/**
+      - scripts/install-headscale.sh
+      - scripts/docker-mesh-check.sh
       - .github/workflows/container.yml
 
 permissions:
@@ -70,6 +73,10 @@ jobs:
           if curl -s -m 3 -o /dev/null "http://$ip:5270/"; then echo "port 5270 answers from outside"; exit 1; fi
           [ "$(docker exec td id -u)" = 10001 ]
           docker image inspect taskdesk:pr --format '{{json .Config.ExposedPorts}}' | grep -qx 'null\|{}'
+      - name: The Taskdesk network behind a reverse proxy (Traefik and Caddy, as on Coolify, Dokploy, Easypanel)
+        run: |
+          scripts/docker-mesh-check.sh taskdesk:pr
+          PROXY=caddy scripts/docker-mesh-check.sh taskdesk:pr
       - name: Logs
         if: always()
         run: docker logs td 2>&1 | tail -50 || true

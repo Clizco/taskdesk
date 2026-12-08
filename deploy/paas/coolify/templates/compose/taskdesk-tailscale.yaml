@@ -1,0 +1,21 @@
+# documentation: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#coolify
+# slogan: Background coding agents on your own server, reached over your Tailscale network only.
+# category: ai
+# tags: ai, agents, claude, coding, automation, tailscale
+
+# Taskdesk on your tailnet. No domain and no port on purpose: Taskdesk has no password of its own, so it is reached
+# only over Tailscale, at https://<TS_HOSTNAME>.<your tailnet>.ts.net/ (HTTPS certificates on in the tailnet's DNS
+# settings). TS_AUTHKEY: a one-off, pre-approved auth key; empty = the sign-in link in the logs.
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_HOSTNAME=${TS_HOSTNAME:-taskdesk}
+      - TASKDESK_ALLOWED_LOGINS=${TASKDESK_ALLOWED_LOGINS:-}
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 1m

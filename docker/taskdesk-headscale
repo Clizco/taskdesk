@@ -1,0 +1,3 @@
+#!/bin/sh
+# Headscale's CLI with the container's config (TASKDESK_HEADSCALE_BIN for server/mesh.ts, which runs it with PATH only).
+exec /usr/local/bin/headscale -c /srv/taskdesk/headscale/config.yaml "$@"

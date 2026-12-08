@@ -1,0 +1,73 @@
+name: Taskdesk
+description:
+  Taskdesk runs background coding agents (Claude Code, Codex) on your own
+  server, one task per session, until the work is done or needs you. You use
+  it from the Taskdesk desktop app and the phone apps. Taskdesk has no password
+  of its own, so its web UI is never public; this template puts it on its own
+  private network (Headscale inside the container, devices join with a one-time
+  code) or, with a Tailscale auth key, on your tailnet.
+instructions:
+  Without a Tailscale auth key, the service's domain reaches only the network's
+  coordination server, never the web UI. Open the service's logs for the join
+  code, paste it into the desktop app's start page or scan its QR code with the
+  phone app. A new code any time from the service's console with
+  taskdesk-join. With a Tailscale auth key, open
+  https://<service name>.<your tailnet>.ts.net/ from a device on your tailnet.
+changeLog:
+  - date: 2026-12-08
+    description: first release
+links:
+  - label: Website
+    url: https://taskdesk.dev
+  - label: GitHub
+    url: https://github.com/taskdeskdev/taskdesk
+  - label: Documentation
+    url: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md#easypanel
+contributors:
+  - name: Taskdesk
+    url: https://github.com/taskdeskdev
+schema:
+  type: object
+  required:
+    - appServiceName
+    - appServiceImage
+  properties:
+    appServiceName:
+      type: string
+      title: App Service Name
+      default: taskdesk
+    appServiceImage:
+      type: string
+      title: App Service Image
+      default: ghcr.io/taskdeskdev/taskdesk:latest
+    tailscaleAuthKey:
+      type: string
+      title: Tailscale auth key (optional)
+      description:
+        Leave empty for the Taskdesk network (no Tailscale account). With a
+        one-off, pre-approved Tailscale auth key the service joins your tailnet
+        instead and gets no domain.
+benefits:
+  - title: Agents that keep working
+    description:
+      Each task is a Claude Code (or Codex) session on your server that works
+      until it is done or needs you.
+  - title: Private by default
+    description:
+      The web UI is never public. Only your own devices on the server's private
+      network reach it.
+  - title: Desktop and phone
+    description: Use it from the desktop app (Mac, Windows, Linux) and the phone apps.
+features:
+  - title: Own private network
+    description:
+      Headscale inside the container; devices join with a one-time code, no
+      Tailscale account needed.
+  - title: Or Tailscale
+    description: Give a Tailscale auth key and it joins your tailnet instead.
+  - title: Non-root, no capabilities
+    description: Runs as an unprivileged user with every Linux capability dropped.
+tags:
+  - AI
+  - Developer Tools
+  - Automation
