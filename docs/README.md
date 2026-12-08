@@ -4,10 +4,10 @@
 
 Pick one:
 
-- **Your own server (recommended).** Taskdesk runs on a Linux server (Ubuntu 24.04) with its own private network (no Tailscale account needed), agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. One line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server".
-- **This Mac only (not recommended).** Taskdesk, its agents and your browser all run on your Mac. We strongly advise against it: far more knobs to turn than you will want, agents stop when the Mac sleeps, and passwords, payments, protected mail and SMS codes need a server. For the full experience, use a server. Needs macOS, Node 22.18+, pnpm and one engine (Claude Code, Codex, Antigravity, an OpenRouter key or a local model): [SETUP.md](../SETUP.md).
+- **The desktop app (recommended start).** Download it for macOS or Linux ([README](../README.md#get-started)); it runs Taskdesk on your computer, a welcome tour connects your model account, and Taskdesk's setup session does the rest. Windows connects to a server for now.
+- **Your own server (recommended for the full experience).** Taskdesk runs on a Linux server (Ubuntu 24.04) with its own private network (no Tailscale account needed), agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. The setup session of a desktop-app install walks you through it; or one line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server".
 
-Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).
+Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).
 
 ## Concepts
 

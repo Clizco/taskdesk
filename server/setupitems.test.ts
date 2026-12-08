@@ -46,14 +46,14 @@ test('applyAction keeps the setup task', () => {
   assert.equal(applyAction(s, 'model', 'done', 'agent').task, 't1');
 });
 
-test('the order: model and place first, the desktop app before the rest, notifications last', () => {
-  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'github', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+test('the order on a local install: model, GitHub, then the server offer, the desktop app before the rest, notifications last', () => {
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'github', 'place', 'desktop', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
 });
 
 test('on a server: model, GitHub, passwords and the phone first, then the rest in the list order', () => {
   assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'logins', 'iphone', 'place', 'desktop', 'folders', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
-  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'place', 'desktop', 'github']);
+  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'github', 'place', 'desktop']);
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });
 
@@ -111,4 +111,18 @@ test('later and no: marked, and back with unskip', () => {
   assert.equal(resolveOne('whatsapp', undefined, applyAction(later, 'whatsapp', 'unskip', 'person')).state, 'todo');
   assert.equal(resolveOne('whatsapp', { ok: true }, no).state, 'done');
   assert.equal(openItems(SETUP_ITEMS, resolve(SETUP_ITEMS, {}, no)).some((i) => i.id === 'whatsapp'), false);
+});
+
+test('a local install offers a server of its own (recommended, not required); a server keeps its own words', () => {
+  const local = itemsFor('mac').find((i) => i.id === 'place')!;
+  assert.equal(local.title, 'Your own server');
+  assert.ok(local.optional && local.recommended);
+  assert.ok(!('server' in local));
+  // The walkthrough: Create my server first, the setup token and docs/deploy.md as the fallback, what moves over, the join.
+  for (const w of ['Create my server', 'Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  const server = itemsFor('server').find((i) => i.id === 'place')!;
+  assert.equal(server.title, 'Where agents run');
+  assert.ok(server.optional && !server.recommended);
+  assert.match(server.agent.how, /nothing to do/);
+  assert.ok(!('server' in server));
 });

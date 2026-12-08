@@ -1,6 +1,6 @@
 # Set up Taskdesk (for an AI agent)
 
-Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the short path for an agent: it links back here for details and adds the full setup (passwords and payments, mail, iPhone, computer use).
+Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the short path for an AI agent: it installs and opens the desktop app, and Taskdesk's own setup session in the app does the rest.
 
 **Not recommended: run Taskdesk on a server.** This file sets Taskdesk up on the person's own Mac. We strongly advise against that: on your own computer there are far more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments, protected mail, SMS codes and the server browser need a server. On a server the setup runs through in one go: [docs/deploy.md](docs/deploy.md), or section "Server" below. For the full experience, use a server; tell the person this before you start here.
 

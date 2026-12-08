@@ -17,6 +17,7 @@ import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
+import { linkedServer } from '../private.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
@@ -87,7 +88,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const stored = loadStored(person);
   const out: Partial<Record<ItemId, Detected>> = {
     model,
-    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : places.length ? { ok: true, detail: `This Mac + ${plural(places.length, 'place')}` } : { ok: false },
+    // A local install: done once the desktop app has a server of its own (this computer then keeps private sessions), or an SSH place.
+    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up; this computer keeps private sessions' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
     iphone: !ui.mobile ? { ok: false, na: 'The phone listener is not set up here' } : phones.length ? { ok: true, detail: phones.map((d) => d.name).filter(Boolean).join(', ') || plural(phones.length, 'phone') } : phoneSeen(person) ? { ok: true, detail: 'Phone paired' } : { ok: false },

@@ -1,4 +1,4 @@
-// The welcome tour. First start: name, the agent connection (one model account), the shortcuts (a practice inbox
+// The welcome tour. First start: name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: how it works, the practice, tips.
 import { keyText } from './keys.ts';
@@ -7,15 +7,17 @@ import { api, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
+import { ConnectGithub } from './TourGithub.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
-type Screen = 'hello' | 'use' | 'model' | 'access' | 'how' | 'practice' | 'ready';
+type Screen = 'hello' | 'use' | 'model' | 'github' | 'access' | 'how' | 'practice' | 'ready';
 // The permissions screen only where the Mac app can show them (Mac, Electron).
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
-const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'access', 'practice'] : ['hello', 'use', 'model', 'practice'];
+// 'github': optional, skippable (the setup checklist's GitHub item, same sign-in).
+const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'github', 'access', 'practice'] : ['hello', 'use', 'model', 'github', 'practice'];
 /** The answers of the "How will you use Taskdesk?" screen. */
 const USES: { dev: boolean; key: string; title: string; about: string }[] = [
   { dev: false, key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
@@ -46,6 +48,9 @@ export function Onboarding({
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
+  // The GitHub step: its terminal owns the keys while it runs; the login once known.
+  const [ghTerm, setGhTerm] = useState(false);
+  const [ghLogin, setGhLogin] = useState<string | null>(null);
   // The answer of the 'use' screen (null: not picked yet).
   const [dev, setDev] = useState<boolean | null>(null);
   // For the wording only: the pick on the 'use' screen, else the saved switch.
@@ -109,6 +114,11 @@ export function Onboarding({
     },
     [next],
   );
+  // GitHub is optional: "Skip for now" puts it on the checklist as Later, so the setup agent does not ask again at once.
+  const skipGithub = useCallback(() => {
+    void api.setupItem('github', 'skip').catch(() => {});
+    next();
+  }, [next]);
   const back = useCallback(() => {
     setScreen((s) => SCREENS[Math.max(0, SCREENS.indexOf(s) - 1)]);
   }, [SCREENS]);
@@ -117,6 +127,7 @@ export function Onboarding({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (screen === 'model' && connecting && !ready) return;
+      if (screen === 'github' && ghTerm) return;
       e.stopPropagation();
       if (screen === 'use' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const u = USES.find((x) => x.key === e.key);
@@ -136,6 +147,7 @@ export function Onboarding({
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         if (screen === 'model' && !ready) return;
+        if (screen === 'github' && !ghLogin) return;
         if (screen !== 'ready') next();
         return;
       }
@@ -143,6 +155,9 @@ export function Onboarding({
       if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
         e.preventDefault();
         back();
+      } else if (screen === 'github' && !ghLogin && e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        skipGithub();
       } else if (screen === 'ready' && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         finish('task');
@@ -154,7 +169,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse]);
+  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, dev, pickUse, skipGithub]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -277,7 +292,7 @@ export function Onboarding({
             <h1>{ready ? 'Your agents can think.' : 'Connect the model your agents use.'}</h1>
             <p className="tour-lede">
               {ready
-                ? 'That is all Taskdesk needs from you now. Next the shortcuts, then an agent sets up the rest with you.'
+                ? 'That is all Taskdesk needs from you now. Next GitHub (optional) and the shortcuts, then an agent sets up the rest with you.'
                 : 'Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.'}
             </p>
             {!setup ? (
@@ -310,6 +325,31 @@ export function Onboarding({
                 </button>
                 {/* No way on without a model: it is the one mandatory step. */}
                 <span className="tour-wait">Connect one to go on</span>
+              </div>
+            )}
+          </section>
+        )}
+
+        {screen === 'github' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">GitHub · optional</p>
+            <h1>{ghLogin ? 'Agents can work on GitHub as you.' : 'Let agents work on GitHub as you.'}</h1>
+            <p className="tour-lede">
+              {ghLogin
+                ? 'They clone your repos, push branches and open pull requests with this login. It is also how you report a Taskdesk bug best.'
+                : 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix. Not on GitHub? Skip it.'}
+            </p>
+            <ConnectGithub onKeys={setGhTerm} onLogin={setGhLogin} />
+            {ghLogin ? (
+              <Footer onNext={next} onBack={back} />
+            ) : (
+              <div className="tour-foot">
+                <button type="button" className="btn ghost" onClick={back}>
+                  Back <kbd>←</kbd>
+                </button>
+                <button type="button" className="btn" onClick={skipGithub} title="Skip for now: it stays on the setup checklist (S)">
+                  Skip for now <kbd>S</kbd>
+                </button>
               </div>
             )}
           </section>

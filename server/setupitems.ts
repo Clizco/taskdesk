@@ -28,9 +28,12 @@ export type SetupItem = {
   manual: { open?: string; label: string; steps: string[]; terminal?: 'github' };
   /** For the setup agent: what it does, what the person still does, and how it checks. */
   agent: { how: string; you: string; check: string };
+  /** Other words on a server (`itemsFor('server')`): the base item is for a local install (the desktop app's own service). */
+  server?: Partial<Pick<SetupItem, 'title' | 'about' | 'recommended' | 'manual' | 'agent'>>;
 };
 
-/** The checklist, in its order. */
+/** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
+ *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */
 export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'model',
@@ -44,15 +47,60 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
-    id: 'place',
-    title: 'Where agents run',
+    id: 'github',
+    title: 'GitHub',
     optional: true,
-    about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
-    manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/AGENTS-SETUP.md.'] },
+    recommended: true,
+    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
+    manual: {
+      terminal: 'github',
+      label: 'Sign in to GitHub',
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Press Enter in the terminal and type the code it shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
+    },
     agent: {
-      how: 'Mac: recommend a server strongly and advise against running the agents on this Mac (far more knobs to turn, they stop when it sleeps, passwords, payments, protected mail and SMS codes need a server); ask once; for a server, give the person the prompt of docs/AGENTS-SETUP.md (or run it with SSH access you were given) and add the place (`POST /api/places`). Server: nothing to do.',
-      you: 'Choose; for a server: rent a VM and run one install command (no Tailscale account needed)',
-      check: '`GET /api/places`: the place is online',
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
+      you: 'Type a one-time code at github.com/login/device',
+      check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
+    },
+  },
+  {
+    id: 'place',
+    title: 'Your own server',
+    optional: true,
+    recommended: true,
+    about: 'Taskdesk runs on this computer now. A server of your own keeps your agents working while this computer sleeps, and adds passwords and payments with your approval, protected mail and SMS codes. This computer stays fully usable without one.',
+    manual: {
+      label: 'Show steps',
+      steps: [
+        'Desktop app: File › Set Up a New Server… › Create my server: pick the provider (Hetzner CX33 about €8.49 a month, or a Hostinger KVM 2 you bought), paste its API token, click Create.',
+        'Or Make a setup token there (in a browser: taskdesk.dev/setup/) and paste the user data it shows into a new Ubuntu 24.04 machine (4 vCPU, 8 GB RAM); docs/deploy.md says where for each provider.',
+        'The setup page shows the install step by step (10 to 15 minutes). At the end the desktop app asks to join the server: confirm it.',
+        'A server you already have: over SSH run curl -fsSL https://taskdesk.dev/install.sh | sudo bash, then paste the join code it prints (File › Change Server…).',
+      ],
+    },
+    agent: {
+      how: [
+        'Taskdesk runs on this computer (the desktop app with its local service). Offer a server of the person\'s own: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, from about $7 a month on a long plan, bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Taskdesk: give the exact link and the few clicks of their provider only, never a whole guide to read.',
+        '1. Create it from the desktop app (best): open "Create my server" (start page or File › Set Up a New Server… › Create my server; when `api_list` lists a call for it, make that call to open it). The person picks the provider (Hetzner, DigitalOcean, Vultr, Akamai, or a Hostinger VPS they bought), pastes an API token there (never in the chat), picks region and size with the price, and clicks Create. The app makes the machine, shows the install and joins after their yes. Signing up at the provider and paying is the person\'s own step: give the sign-up and token page links of their pick.',
+        '2. Without "Create my server" (an older app, another provider, the browser): the walkthrough of docs/deploy.md. The person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
+        '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
+        '4. Before the join, say plainly what moves over: tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server. On the server its welcome tour connects the model account, offers to import connectors, keys and memory from this computer, and its own setup session sets up GitHub, repos and the rest.',
+        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then end this session with report_done: the items still open continue on the server.',
+        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
+      ].join('\n     '),
+      you: 'Choose; for a server: an account at the cloud provider and its API token (or the user data), then confirm the join',
+      check: '`GET /api/setup-items`: place done (the desktop app has a server, or a place is online); on the server, its welcome tour opens',
+    },
+    server: {
+      title: 'Where agents run',
+      recommended: false,
+      about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
+      manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/deploy.md.'] },
+      agent: {
+        how: 'Server: nothing to do (agents already run on this server).',
+        you: 'Nothing',
+        check: '`GET /api/places`: the place is online',
+      },
     },
   },
   {
@@ -72,23 +120,6 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Windows or Linux (only with a server): give the person the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`); on the first start it takes a join code the person makes in Settings › Places › Taskdesk network (C), or this server\'s https address when the server is in a tailnet. Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `TASKDESK_URL=<this server\'s https address> ./scripts/install.sh`); else give the person that one command for their Mac\'s terminal. Taskdesk records the first request from the app.',
       you: 'Windows, Linux: run the installer and paste the join code. Mac: nothing when agents run on it; for a server, paste one command into the Terminal',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
-    },
-  },
-  {
-    id: 'github',
-    title: 'GitHub',
-    optional: true,
-    recommended: true,
-    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
-    manual: {
-      terminal: 'github',
-      label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Press Enter in the terminal and type the code it shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
-    },
-    agent: {
-      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
-      you: 'Type a one-time code at github.com/login/device',
-      check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
   },
   {
@@ -283,8 +314,10 @@ export const SETUP_ITEMS: SetupItem[] = [
 export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
-  const here = list.filter((i) => !i.only || i.only === platform);
-  if (platform !== 'server') return here;
+  const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));
+  return platform === 'server' ? orderServer(here) : here;
+};
+const orderServer = (here: SetupItem[]) => {
   const rank = (i: SetupItem) => (SERVER_FIRST.includes(i.id) ? SERVER_FIRST.indexOf(i.id) : SERVER_FIRST.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
