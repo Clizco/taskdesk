@@ -32,20 +32,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: brew install xcodegen
       # The simulators boot while the app builds (a first boot takes about a minute): the one for the tests and the
-      # first screenshot lane, and two clones of it for the other lanes (scripts/ios-shots.sh, SHOTS_EXTRA).
+      # first screenshot lane, and two more of its model for the other lanes (scripts/ios-shots.sh, SHOTS_EXTRA).
       - name: Boot the simulators (in the background)
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
-          echo "Runner: $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
-          xcrun simctl shutdown "$DEV" 2>/dev/null || true
-          EXTRA="$(xcrun simctl clone "$DEV" "Taskdesk shots 2") $(xcrun simctl clone "$DEV" "Taskdesk shots 3")"
+          read -r DTYPE DRUNTIME < <(xcrun simctl list devices -j | python3 -c 'import json,sys
+          for rt, v in json.load(sys.stdin)["devices"].items():
+            for x in v:
+              if x["udid"] == sys.argv[1]: print(x["deviceTypeIdentifier"], rt)' "$DEV")
+          EXTRA="$(xcrun simctl create "Taskdesk shots 2" "$DTYPE" "$DRUNTIME") $(xcrun simctl create "Taskdesk shots 3" "$DTYPE" "$DRUNTIME")"
           echo "SHOTS_DEVICE=$DEV" >> "$GITHUB_ENV"; echo "SHOTS_EXTRA=$EXTRA" >> "$GITHUB_ENV"
           for d in $DEV $EXTRA; do nohup xcrun simctl boot "$d" > "$RUNNER_TEMP/boot-$d.log" 2>&1 & done
-      # The Taskdesk network's framework (gomobile, ~30 s to build): mesh-ios.sh rebuilds it only when its stamp differs.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ios/TaskdeskNet.xcframework
-          key: ios-mesh-${{ runner.os }}-${{ hashFiles('mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh') }}
       - name: Build for the simulator
         working-directory: ios
         run: |
