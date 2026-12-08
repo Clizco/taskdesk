@@ -391,7 +391,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
-  shot 43-card-line 10 -demoOpen demo-long -demoScrollTop 1
+  shot 43-card-line 14 -demoOpen demo-long -demoScrollTop 1
   shot 47-reply-four-lines 10 -demoOpen demo-tls -demoDraft "Renew staging too, but first check that the monitoring knows the new fingerprint. Then tell me which hosts still use the old chain, and whether the cron job for the renewals can run on the same box as the backups."
 }
 approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, demo data from -demoApproval
@@ -418,7 +418,7 @@ dark_shots() { # the main screens in dark mode (contrast: nothing light on light
   xcrun simctl ui "$DEV" appearance dark
   shot 60-dark-task-list 8
   shot 61-dark-ask-card 10 -demoOpen demo-ask
-  shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2
+  [ "$LANES" -gt 1 ] || shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2  # lanes: in lane 1, after the answer
   shot 63-dark-answered 10 -demoOpen demo-answered
   shot 65-dark-settings 8 -demoSettings 1
   shot 66-dark-new-task 8 -demoNew 1
@@ -515,6 +515,9 @@ if (JSON.stringify(d?.chosenMany) !== "[0,2]") { console.error("multi done: chos
 if (!ev.some((e) => e.kind === "user" && /Tidy the test data[\s\S]*Run the checks again/.test(e.text ?? ""))) { console.error("multi done: no numbered message"); process.exit(1); }
 console.log("multi done: chosenMany [0,2], one numbered message");'
 shot 9-multi-done-after 8 -demoOpen demo-done
+if [ "$LANES" -gt 1 ]; then # dark_shots' done card, here: it shows the card after lane 1 answered it (the old order)
+  xcrun simctl ui "$DEV" appearance dark; shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2; xcrun simctl ui "$DEV" appearance light
+fi
 # An open question: the reply box is its field (its placeholder), then typed and sent as the reply to that card.
 shot 10-text-ask 10 -demoOpen demo-text
 shot 11-text-ask-typed 10 -demoOpen demo-text -demoDraft "Acme Support"
