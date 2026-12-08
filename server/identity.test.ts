@@ -99,6 +99,26 @@ test('single-user mode: every request is the local person, headers are ignored',
   }
 });
 
+test('single-user server: TASKDESK_ALLOWED_LOGINS limits who may come through serve', async () => {
+  setPeople(null);
+  process.env.TASKDESK_ALLOWED_LOGINS = 'Ana@example.com, ben@example.com';
+  try {
+    // Over the serve socket: only a listed login, exactly once, and only in server mode (the Mac ignores it).
+    const expectNobody = isServer() ? 'forbidden' : LOCAL_CTX;
+    assert.deepEqual((await send('unix', viaServe('ana@example.com'))).ctx, LOCAL_CTX);
+    assert.deepEqual((await send('unix', viaServe('BEN@example.com'))).ctx, LOCAL_CTX);
+    assert.deepEqual((await send('unix', viaServe())).ctx, expectNobody);
+    assert.deepEqual((await send('unix', viaServe('eve@example.com'))).ctx, expectNobody);
+    assert.deepEqual((await send('unix', viaServe('ana@example.com, ben@example.com'))).ctx, expectNobody);
+    assert.deepEqual((await send('unix', [...viaServe('ana@example.com'), ['Tailscale-User-Login', 'ana@example.com']])).ctx, expectNobody);
+    assert.deepEqual((await send('unix', [...viaServe(), ['Tailscale_User_Login', 'ana@example.com']])).ctx, expectNobody);
+    // The 127.0.0.1 port is this machine only (agents, health checks): unchanged.
+    assert.deepEqual((await send('tcp', [['Host', '127.0.0.1:5270']])).ctx, LOCAL_CTX);
+  } finally {
+    delete process.env.TASKDESK_ALLOWED_LOGINS;
+  }
+});
+
 test('multiplayer: the person comes from Tailscale-User-Login over the socket', async () => {
   setPeople({ people: [person('ana', ['ana@example.com']), person('ben', ['ben@example.com'])] });
   assert.deepEqual((await send('unix', viaServe('ana@example.com'))).ctx, ana);

@@ -1,0 +1,24 @@
+# Taskdesk in a container (docs/deploy.md, "Run with Docker"). Start: `docker compose up -d`, then
+# `docker compose logs -f taskdesk` for the sign-in link (without TS_AUTHKEY) and the address of the web UI.
+#
+# There is no `ports:` on purpose: Taskdesk has no password of its own, so it is never published. You reach it over
+# your tailnet at https://taskdesk.<your tailnet>.ts.net/ (HTTPS certificates must be on in your tailnet's DNS settings).
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    restart: unless-stopped
+    environment:
+      # A one-off, pre-approved Tailscale auth key (not reusable): it is useless after the first start. Leave it empty
+      # to sign in with the link in the logs instead.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-taskdesk}
+      # Who may use Taskdesk (comma list of Tailscale logins). Empty: the login that owns this node.
+      # Required when the auth key has tags.
+      TASKDESK_ALLOWED_LOGINS: ${TASKDESK_ALLOWED_LOGINS:-}
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+
+volumes:
+  taskdesk-data:
+  taskdesk-home:

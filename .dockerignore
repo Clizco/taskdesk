@@ -1,0 +1,19 @@
+# Keep the build context small and free of local state: nothing listed here goes into the image.
+.git
+.github
+.githooks
+**/node_modules
+dist
+dist-desktop
+scratch
+android
+ios/build
+ios-shots
+**/.DS_Store
+**/*.log
+.env
+.env.*
+**/*.pem
+**/*.key
+Dockerfile
+.dockerignore
