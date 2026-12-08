@@ -1,27 +1,49 @@
-# Taskdesk in a container (docs/deploy.md, "Run with Docker"). Start: `docker compose up -d`, then
-# `docker compose logs -f taskdesk` for the sign-in link (without TS_AUTHKEY) and the address of the web UI.
+# Taskdesk in containers (docs/deploy.md, "Run with Docker"). Put a one-off Tailscale auth key into ./ts-authkey (or
+# leave the file empty and open the sign-in link from `docker compose logs tailnet`), then `docker compose up -d`.
 #
-# There is no `ports:` on purpose: Taskdesk has no password of its own, so it is never published. You reach it over
-# your tailnet at https://taskdesk.<your tailnet>.ts.net/ (HTTPS certificates must be on in your tailnet's DNS settings).
+# Two containers from one image: `taskdesk` (the app and its agents) and `tailnet` (Tailscale). They share only the
+# app's unix socket and a small file with the node's name. There is no `ports:` on purpose: Taskdesk has no password of
+# its own, so it is never published. Open https://taskdesk.<your tailnet>.ts.net/ (HTTPS certificates must be on in
+# your tailnet's DNS settings).
 services:
   taskdesk:
     image: ghcr.io/taskdeskdev/taskdesk:latest
     restart: unless-stopped
     environment:
-      # A one-off, pre-approved Tailscale auth key (not reusable): it is useless after the first start. Leave it empty
-      # to sign in with the link in the logs instead.
-      TS_AUTHKEY: ${TS_AUTHKEY:-}
-      TS_HOSTNAME: ${TS_HOSTNAME:-taskdesk}
-      # Who may use Taskdesk (comma list of Tailscale logins). Empty: the login that owns this node.
+      # Who may use Taskdesk (comma list of Tailscale logins). Empty: the login that owns the node.
       # Required when the auth key has tags.
       TASKDESK_ALLOWED_LOGINS: ${TASKDESK_ALLOWED_LOGINS:-}
     volumes:
       - taskdesk-data:/srv/taskdesk
       - taskdesk-home:/home/taskdesk
-    # It needs no Linux capabilities and never gains privileges (Tailscale runs in userspace).
+      - taskdesk-sock:/run/taskdesk
+      - taskdesk-tailnet:/run/taskdesk-tailnet:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+
+  tailnet:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    command: tailnet
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ${TS_HOSTNAME:-taskdesk}
+      TS_AUTHKEY_FILE: /run/secrets/ts_authkey
+    secrets:
+      - ts_authkey
+    volumes:
+      - tailscale-state:/var/lib/taskdesk-tailscale
+      - taskdesk-sock:/run/taskdesk
+      - taskdesk-tailnet:/run/taskdesk-tailnet
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+secrets:
+  ts_authkey:
+    file: ./ts-authkey
 
 volumes:
   taskdesk-data:
   taskdesk-home:
+  taskdesk-sock:
+  taskdesk-tailnet:
+  tailscale-state:

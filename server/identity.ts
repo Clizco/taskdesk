@@ -81,6 +81,21 @@ export function resolveCtx(req: http.IncomingMessage, opts: { allowLocal?: boole
   return { person: person.id, actor: { kind: 'person', person: person.id } };
 }
 
+/**
+ * TASKDESK_TCP=mcp (server mode; the container image sets it): the 127.0.0.1 TCP port serves only what processes on
+ * this machine need, the tasks' MCP endpoints (/mcp/, /vaultmcp/, each with its task token) and /healthz. People come
+ * in through the unix socket only. The web UI, the API and WebSocket upgrades on the TCP port are refused: anything
+ * that forwards a connection to 127.0.0.1 (a network proxy, a port forward) arrives there as a local request.
+ */
+export function tcpLimited(env = process.env): boolean {
+  return isServer() && (env.TASKDESK_TCP ?? '').trim().toLowerCase() === 'mcp';
+}
+
+export function tcpRefused(req: http.IncomingMessage, pathname: string, env = process.env): boolean {
+  if (!tcpLimited(env) || viaUnixSocket(req)) return false;
+  return !(pathname.startsWith('/mcp/') || pathname.startsWith('/vaultmcp/') || pathname === '/healthz');
+}
+
 /** The host the browser used: over the unix socket Host is always `localhost`, so the real one is X-Forwarded-Host
  * (set by `tailscale serve`). On a TCP listener it is the Host header; X-Forwarded-Host is ignored there. */
 export function forwardedHost(req: http.IncomingMessage): string | undefined {

@@ -1,18 +1,19 @@
 # syntax=docker/dockerfile:1
 # Taskdesk in server mode as a container image (ghcr.io/taskdeskdev/taskdesk). How to run it: docs/deploy.md, "Run with Docker".
 #
-# Safe by default: the service listens on 127.0.0.1 inside the container only, as on every server install, and the
-# image publishes no HTTP port. People reach it through Tailscale, which runs inside the container (userspace
-# networking: no root, no /dev/net/tun) and puts the web UI on the tailnet with `tailscale serve`, only for the
-# Tailscale logins in TASKDESK_ALLOWED_LOGINS (by default the login that owns the node). Never put a public reverse
-# proxy in front of it: Taskdesk has no password of its own, the network is the login (docs/security-model.md).
+# Safe by default: the image publishes no port. It runs as two containers (docker/compose.yaml): the app, which
+# listens on a unix socket and on 127.0.0.1 in its own network namespace (that port serves only the tasks' MCP
+# endpoints and /healthz, TASKDESK_TCP=mcp), and a tailnet container from the same image (command `tailnet`) that runs
+# Tailscale in userspace networking and serves the web UI to the app's socket, shared through a volume, only for the
+# Tailscale logins in TASKDESK_ALLOWED_LOGINS (by default the node's owner). Never put a public reverse proxy in front:
+# Taskdesk has no password of its own, the network is the login (docs/security-model.md).
 
 # Tailscale's own static binaries, from its official image.
-FROM tailscale/tailscale:v1.104.7 AS tailscale
+FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4 AS tailscale
 
 # Dependencies and the web UI build. The server imports a few devDependencies (marked, qrcode), so it keeps the whole
 # install, as scripts/install-server.sh does; Electron's binary is never downloaded.
-FROM node:22-bookworm-slim AS build
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 CI=1
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential python3 git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -28,7 +29,7 @@ COPY . .
 RUN pnpm exec vite build && chmod -R u+rwX,go+rX,go-w /app
 
 # The runtime image.
-FROM node:22-bookworm-slim
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 # Claude Code for the agents: empty = the version in deploy/claude-code-version (what every server install runs).
 ARG CLAUDE_CODE_VERSION=
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,15 +39,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
       > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*
+    && apt-get update && apt-get install -y --no-install-recommends gh=2.106.1 && rm -rf /var/lib/apt/lists/*
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
 
 # The service user (uid 10001). The node image's own `node` user goes, so no other login user is left.
 RUN userdel -r node 2>/dev/null; groupadd --gid 10001 taskdesk \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/taskdesk --shell /bin/bash taskdesk \
-    && install -d -o taskdesk -g taskdesk -m 0750 /srv/taskdesk /srv/taskdesk/data /srv/taskdesk/tailscale \
-    && install -d -o taskdesk -g taskdesk -m 0700 /run/taskdesk \
-    && install -d -o taskdesk -g taskdesk -m 0755 /run/tailscale \
+    && install -d -o taskdesk -g taskdesk -m 0750 /srv/taskdesk /srv/taskdesk/data \
+    && install -d -o taskdesk -g taskdesk -m 0700 /run/taskdesk /run/tailscale /var/lib/taskdesk-tailscale \
+    && install -d -o taskdesk -g taskdesk -m 0755 /run/taskdesk-tailnet \
     && install -d -m 1777 /run/lock/taskdesk-heavy
 
 # The app: root-owned, read only for the service (updates come with a new image, never from inside the container).
@@ -59,12 +60,14 @@ RUN cp -a /opt/taskdesk/app/kit /opt/taskdesk/kit && rm -rf /opt/taskdesk/kit/te
     && npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CC}" \
     && npm cache clean --force && claude --version
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/taskdesk-entrypoint
+COPY --chmod=0755 docker/healthcheck.sh /usr/local/bin/taskdesk-healthcheck
 
 ENV TASKDESK_MODE=server \
     TASKDESK_DATA=/srv/taskdesk/data \
     TASKDESK_PORT=5270 \
     TASKDESK_CLAUDE=/usr/local/bin/claude \
     TASKDESK_SOCKET=/run/taskdesk/http.sock \
+    TASKDESK_TCP=mcp \
     TASKDESK_BROWSER=off \
     TASKDESK_MOBILE=0 \
     DISABLE_AUTOUPDATER=1 \
@@ -74,10 +77,11 @@ ENV TASKDESK_MODE=server \
 
 USER taskdesk
 WORKDIR /opt/taskdesk/app
-# /srv/taskdesk: tasks, settings, tokens and Tailscale's state. /home/taskdesk: the agents' home (repos, ~/.claude).
-VOLUME ["/srv/taskdesk", "/home/taskdesk"]
+# Volumes (docker/compose.yaml): /srv/taskdesk (tasks, settings, tokens) and /home/taskdesk (the agents' home) for the
+# app; /var/lib/taskdesk-tailscale for the tailnet container; /run/taskdesk (the app's socket) and
+# /run/taskdesk-tailnet (the node's name, read only for the app) shared between the two.
 # No EXPOSE: nothing in this image is meant to be published (see the top of this file).
-HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 \
-  CMD curl -fsS -o /dev/null -H 'Host: 127.0.0.1' "http://127.0.0.1:${TASKDESK_PORT}/" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 CMD ["/usr/local/bin/taskdesk-healthcheck"]
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/taskdesk-entrypoint"]
+CMD ["app"]

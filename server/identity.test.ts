@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-identity-'));
 process.env.TASKDESK_DATA = data;
-const { resolveCtx, forwardedHost } = await import('./identity.ts');
+const { resolveCtx, forwardedHost, tcpRefused } = await import('./identity.ts');
 const { isServer } = await import('./mode.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
@@ -43,7 +43,8 @@ function setPeople(content: unknown) {
 function serve(listen: (s: http.Server, ready: () => void) => void): Promise<http.Server> {
   const s = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ ctx: resolveCtx(req), host: forwardedHost(req) ?? null }));
+    const pathname = new URL(req.url ?? '/', 'http://x').pathname;
+    res.end(JSON.stringify({ ctx: resolveCtx(req), host: forwardedHost(req) ?? null, tcpRefused: tcpRefused(req, pathname) }));
   });
   return new Promise((resolve) => listen(s, () => resolve(s)));
 }
@@ -65,7 +66,7 @@ after(() => {
 /** Sends GET / with exactly these header lines and returns the parsed answer. Over the socket it adds the
  *  X-Forwarded-For of another tailnet device, as serve does (CI runs this in server mode too, where a request without
  *  one counts as started on this machine: identity.ts localRefused). */
-function send(via: 'unix' | 'tcp', headers: [string, string][]): Promise<{ ctx: unknown; host: string | null }> {
+function send(via: 'unix' | 'tcp', headers: [string, string][], target = '/'): Promise<{ ctx: unknown; host: string | null; tcpRefused: boolean }> {
   if (via === 'unix' && !headers.some(([k]) => k.toLowerCase() === 'x-forwarded-for')) headers = [...headers, ['X-Forwarded-For', '100.64.0.79']];
   return new Promise((resolve, reject) => {
     const sock = via === 'unix' ? net.connect(sockPath) : net.connect(tcpPort, '127.0.0.1');
@@ -80,7 +81,7 @@ function send(via: 'unix' | 'tcp', headers: [string, string][]): Promise<{ ctx: 
         reject(new Error(`bad answer: ${buf}`));
       }
     });
-    sock.write(`GET / HTTP/1.1\r\n${headers.map(([k, v]) => `${k}: ${v}\r\n`).join('')}Connection: close\r\n\r\n`);
+    sock.write(`GET ${target} HTTP/1.1\r\n${headers.map(([k, v]) => `${k}: ${v}\r\n`).join('')}Connection: close\r\n\r\n`);
   });
 }
 
@@ -116,6 +117,26 @@ test('single-user server: TASKDESK_ALLOWED_LOGINS limits who may come through se
     assert.deepEqual((await send('tcp', [['Host', '127.0.0.1:5270']])).ctx, LOCAL_CTX);
   } finally {
     delete process.env.TASKDESK_ALLOWED_LOGINS;
+  }
+});
+
+test('TASKDESK_TCP=mcp: a request forwarded to 127.0.0.1 (as from a tailnet address) reaches only MCP and /healthz', async () => {
+  setPeople(null);
+  // What a userspace network stack or a port forward delivers: a loopback TCP connection with whatever Host and
+  // x-taskdesk header the remote caller chose.
+  const forged: [string, string][] = [['Host', '127.0.0.1'], ['x-taskdesk', '1']];
+  assert.equal((await send('tcp', forged, '/api/tasks')).tcpRefused, false, 'off by default');
+  process.env.TASKDESK_TCP = 'mcp';
+  try {
+    const refused = isServer();
+    for (const p of ['/', '/api/tasks', '/api/settings', '/media', '/oauth/cb/x', '/chromebridge/pair', '/healthz/x', '/mcpx'])
+      assert.equal((await send('tcp', forged, p)).tcpRefused, refused, p);
+    for (const p of ['/mcp/t1', '/mcp/t1/github', '/vaultmcp/t1/google', '/healthz'])
+      assert.equal((await send('tcp', forged, p)).tcpRefused, false, p);
+    // The unix socket (tailscale serve) is not limited by it.
+    assert.equal((await send('unix', viaServe(), '/api/tasks')).tcpRefused, false);
+  } finally {
+    delete process.env.TASKDESK_TCP;
   }
 });
 

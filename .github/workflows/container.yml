@@ -53,9 +53,16 @@ jobs:
           persist-credentials: false
       - name: Build
         run: docker build -t taskdesk:pr .
-      - name: Start without a network and wait for the healthcheck
+      - name: Start the app and the tailnet container as in docker/compose.yaml
         run: |
-          docker run -d --name td -e TASKDESK_NETWORK=none taskdesk:pr
+          for v in sock tailnet; do docker volume create "td-$v" >/dev/null; done
+          # No tailnet in CI: the tailnet container waits at its sign-in, and the node's name file is written by hand.
+          docker run -d --name td-tailnet -v td-sock:/run/taskdesk -v td-tailnet:/run/taskdesk-tailnet \
+            --cap-drop ALL --security-opt no-new-privileges:true taskdesk:pr tailnet
+          docker run --rm --user 10001 -v td-tailnet:/t --entrypoint sh taskdesk:pr -c \
+            'echo "{\"name\":\"taskdesk.example.ts.net\",\"owner\":\"owner@example.com\",\"tagged\":false}" > /t/tailnet.json'
+          docker run -d --name td -v td-sock:/run/taskdesk -v td-tailnet:/run/taskdesk-tailnet:ro \
+            --cap-drop ALL --security-opt no-new-privileges:true taskdesk:pr
           for _ in $(seq 1 60); do
             s="$(docker inspect td --format '{{.State.Status}} {{.State.Health.Status}}')"
             echo "$s"
@@ -64,15 +71,34 @@ jobs:
             sleep 5
           done
           [ "$(docker inspect td --format '{{.State.Health.Status}}')" = healthy ] || { docker logs td; exit 1; }
-      - name: Nothing answers from outside the container, and it is not root
+      - name: Only the shared socket leads in, only for the allowed login
         run: |
+          set -x
+          # Where tailscaled delivers tailnet TCP: the tailnet container's own 127.0.0.1. Nothing of the app is there.
+          if docker exec td-tailnet curl -s -m 3 -o /dev/null -H 'Host: 127.0.0.1' -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/tasks; then exit 1; fi
+          # Another container on the host network bridge: the app's port does not answer.
           ip="$(docker inspect td --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')"
-          if curl -s -m 3 -o /dev/null "http://$ip:5270/"; then echo "port 5270 answers from outside"; exit 1; fi
+          if curl -s -m 3 -o /dev/null "http://$ip:5270/"; then exit 1; fi
+          # Inside the app's own namespace (a forwarded connection would arrive like this): only /healthz and MCP.
+          code() { docker exec td curl -s -o /dev/null -w '%{http_code}' -H 'Host: 127.0.0.1' -H 'x-taskdesk: 1' "http://127.0.0.1:5270$1"; }
+          [ "$(code /api/tasks)" = 403 ]
+          [ "$(code /)" = 403 ]
+          [ "$(code /healthz)" = 200 ]
+          # Through the socket, as tailscale serve sends it.
+          via() { docker exec td-tailnet curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/taskdesk/http.sock \
+            -H 'X-Forwarded-Host: taskdesk.example.ts.net' -H 'X-Forwarded-For: 100.64.0.9' -H 'x-taskdesk: 1' "$@" http://localhost/api/tasks; }
+          [ "$(via -H 'Tailscale-User-Login: owner@example.com')" = 200 ]
+          [ "$(via -H 'Tailscale-User-Login: eve@example.com')" = 403 ]
+          [ "$(via)" = 403 ]
+          # Not root, no published port, no Tailscale socket in the app.
           [ "$(docker exec td id -u)" = 10001 ]
           docker image inspect taskdesk:pr --format '{{json .Config.ExposedPorts}}' | grep -qx 'null\|{}'
+          [ -z "$(docker exec td ls -A /run/tailscale)" ]
       - name: Logs
         if: always()
-        run: docker logs td 2>&1 | tail -50 || true
+        run: |
+          docker logs td 2>&1 | tail -50 || true
+          docker logs td-tailnet 2>&1 | grep -v 'login.tailscale.com' | tail -20 || true
 
   resolve:
     name: Which tags to publish
@@ -141,6 +167,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless cosign signature (Sigstore, GitHub's OIDC identity of this workflow)
     strategy:
       fail-fast: false
       matrix:
@@ -171,7 +198,8 @@ jobs:
             org.opencontainers.image.title=Taskdesk
             org.opencontainers.image.description=Taskdesk in server mode: background coding agents, reachable over your tailnet only
             org.opencontainers.image.licenses=MIT
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -180,3 +208,10 @@ jobs:
           sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        # Check: cosign verify ghcr.io/taskdeskdev/taskdesk:<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com
+        #   --certificate-identity-regexp '^https://github.com/taskdeskdev/taskdesk/.github/workflows/container.yml@'
+        run: cosign sign --yes "$IMAGE@$DIGEST"

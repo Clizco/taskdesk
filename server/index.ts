@@ -35,7 +35,7 @@ import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
-import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
+import { fromThisMachine, localRefused, resolveCtx, tcpLimited, tcpRefused, viaUnixSocket } from './identity.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
@@ -198,6 +198,15 @@ const onRequest: http.RequestListener = (req, res) => {
     res.writeHead(400).end();
     return;
   }
+  // TASKDESK_TCP=mcp (identity.ts): the TCP port only for the tasks' MCP endpoints and the health check.
+  if (tcpRefused(req, url.pathname)) {
+    json(res, 403, { error: 'Forbidden: this port serves only the tasks\' MCP endpoints. Open Taskdesk through its tailnet name.' });
+    return;
+  }
+  if (url.pathname === '/healthz' && tcpLimited() && !viaUnixSocket(req)) {
+    res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('ok');
+    return;
+  }
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
   const ctx = ctxOf(req, { allowLocal: url.pathname.startsWith('/oauth/cb/') });
@@ -343,6 +352,10 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
   const url = requestUrl(req);
   if (!url) {
     socket.destroy();
+    return;
+  }
+  if (tcpRefused(req, url.pathname) || (tcpLimited() && !viaUnixSocket(req))) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
   const ctx = ctxOf(req);
