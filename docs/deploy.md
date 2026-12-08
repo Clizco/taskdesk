@@ -183,6 +183,8 @@ services:
     volumes:
       - taskdesk-data:/srv/taskdesk
       - taskdesk-home:/home/taskdesk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 volumes:
   taskdesk-data:
   taskdesk-home:
@@ -205,7 +207,7 @@ How it is protected:
 - **Only your logins.** `TASKDESK_ALLOWED_LOGINS` (comma list) names the Tailscale logins that may use it; without it,
   the login that owns the node. A node from a tagged auth key has no owner, so the variable is required there and the
   container does not start without it. Any other device of the tailnet gets 403.
-- **Not root.** Everything runs as the user `taskdesk` (uid 10001); the app is read only.
+- **Not root.** Everything runs as the user `taskdesk` (uid 10001) with no Linux capabilities; the app is read only.
 - **Keys from the environment or the welcome tour only.** Nothing secret is in the image. `TS_AUTHKEY` is dropped
   before the service starts, but it stays in the container's configuration (`docker inspect`), so use a one-off key.
   Agents run as the same user as the service: like on any single-person server they can read what the service reads.
