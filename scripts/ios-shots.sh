@@ -282,7 +282,11 @@ ready_dev() { # udid: boot, fixed status bar (same pixels every shot), light, th
   xcrun simctl install "$1" "$APP"
 }
 EXTRA=()
-if [ "$LANES" -gt 1 ]; then
+if [ "$LANES" -gt 1 ] && [ -n "${SHOTS_EXTRA:-}" ]; then
+  # Simulators made (and booting) already, e.g. by the iOS workflow while the app built: SHOTS_EXTRA="<udid> <udid>".
+  for d in $SHOTS_EXTRA; do EXTRA+=("$d"); ready_dev "$d" > "$OUT/boot-$(( ${#EXTRA[@]} + 1 )).log" 2>&1 & done
+  LANES=$(( ${#EXTRA[@]} + 1 ))
+elif [ "$LANES" -gt 1 ]; then
   read -r DTYPE DRUNTIME < <(xcrun simctl list devices -j | python3 -c 'import json,sys
 for rt, v in json.load(sys.stdin)["devices"].items():
   for x in v:
@@ -469,6 +473,7 @@ fi
 # tasks, so they do not race lane 1, which sends answers (demo-multi, demo-done, demo-text) and checks them.
 lane2() { cards_shots; approval_shots; bot_shots; }
 lane3() {
+  shot 2-live-view 16 -demoBrowser https://example.com/
   voice_shots; voice_shots2
   shot 4b-settings 8 -demoSettings 1
   shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
@@ -489,7 +494,6 @@ shot 1-ask-card 10 -demoOpen demo-ask
 shot 70-approval-card 10 -demoOpen demo-approval
 shot 48-answered-cards 10 -demoOpen demo-answered
 shot 49-reply-archive 10 -demoOpen demo-reply
-shot 2-live-view 16 -demoBrowser https://example.com/
 shot 4-task-list 8
 shot 4d-in-app-link 14 -demoOpen demo-done -demoInAppLink https://example.com/
 # Several at once (a `multi` card, and the done card's steps): boxes ticked (the first and the third), then the app
