@@ -22,6 +22,7 @@ More about each:
 - **The Taskdesk network** ([mesh.md](mesh.md), optional) replaces the Tailscale account with the server's own Headscale. Then the server does listen publicly, but only Headscale (control and relay, 443/tcp, 3478/udp); the web UI and the API stay behind the network's node and its `tailscale serve`, with the same identity rule. People's devices reach only the server, never each other; a join code is one device for 30 minutes, made only by the person's own click or by root.
 - **Incognito tasks** (multiplayer server) run in a box of their own: an empty home, their own uid, no `/home`, `/opt`, `/var`, `/run`, `/usr/local`, no localhost and no tailnet, no connectors, no Taskdesk tools, no memory or CLAUDE.md. Deleting the task deletes the box.
 - **The iPhone listener** binds to the Tailscale address only, needs a bearer token and allows a fixed list of calls (no terminals, commands, accounts or settings).
+- **The container image** ([deploy.md](deploy.md#run-with-docker)) is a single-user server with Tailscale inside the container (userspace networking, not root). It publishes no port; `tailscale serve` is the only way in, and only for the Tailscale logins in `TASKDESK_ALLOWED_LOGINS` (by default the node's owner; a tagged node must name them), every other login gets 403.
 - **A single-user server is not a multi-user boundary.** All agents there share one Unix user. Use the multiplayer setup when more than one person uses the server.
 
 ## Keys and tokens

@@ -49,9 +49,30 @@ export function localRefused(req: http.IncomingMessage): boolean {
   return isServer() && viaUnixSocket(req) && fromThisMachine(req);
 }
 
+/**
+ * TASKDESK_ALLOWED_LOGINS (comma list of Tailscale logins), single-user server only: a request through serve must name
+ * one of them, else it is nobody. Without it a single-user server lets every device that can reach it on the tailnet
+ * act as its person (shared nodes, other members of a team tailnet). The container image (docker/entrypoint.sh) sets
+ * it from the start; a server set up by scripts/server/tailnet.sh is multiplayer and checks people.json instead.
+ * Read on every request (a test or the entrypoint may set it after the import). Empty or unset: no check, as before.
+ */
+export function allowedLogins(env = process.env): string[] {
+  return (env.TASKDESK_ALLOWED_LOGINS ?? '')
+    .split(',')
+    .map((l) => l.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function resolveCtx(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): Ctx | 'forbidden' {
   if (!opts.allowLocal && localRefused(req)) return 'forbidden';
-  if (!isMultiplayer()) return LOCAL_CTX;
+  if (!isMultiplayer()) {
+    const allowed = isServer() && viaUnixSocket(req) ? allowedLogins() : [];
+    if (allowed.length) {
+      const login = loginHeader(req)?.toLowerCase();
+      if (!login || !allowed.includes(login)) return 'forbidden';
+    }
+    return LOCAL_CTX;
+  }
   if (!viaUnixSocket(req)) return 'forbidden';
   const login = loginHeader(req);
   if (!login) return 'forbidden';

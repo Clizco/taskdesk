@@ -163,6 +163,64 @@ A server set up before this existed has no timer yet: run `sudo /opt/taskdesk-de
 date; after that every update goes through Taskdesk. `TASKDESK_AUTO_UPDATE=0` when you run `install-server.sh` leaves
 the timer off.
 
+## Run with Docker
+
+Taskdesk also comes as a container image, `ghcr.io/taskdeskdev/taskdesk` (linux/amd64 and linux/arm64; `:latest` is
+the newest release, `:beta` the newest beta, `:X.Y.Z` one version). It is the server mode of this page for one person
+on a machine that already runs Docker (a home server, a NAS, a box with Dokploy or Coolify). It needs a Tailscale
+account: the image brings no Taskdesk network.
+
+```yaml
+# docker/compose.yaml
+services:
+  taskdesk:
+    image: ghcr.io/taskdeskdev/taskdesk:latest
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}             # one-off, pre-approved key; empty: sign in with the link in the logs
+      TS_HOSTNAME: ${TS_HOSTNAME:-taskdesk}
+      TASKDESK_ALLOWED_LOGINS: ${TASKDESK_ALLOWED_LOGINS:-}   # empty: the Tailscale login that owns the node
+    volumes:
+      - taskdesk-data:/srv/taskdesk
+      - taskdesk-home:/home/taskdesk
+volumes:
+  taskdesk-data:
+  taskdesk-home:
+```
+
+```bash
+docker compose up -d
+docker compose logs -f taskdesk   # the sign-in link (without TS_AUTHKEY), then: open https://taskdesk.<tailnet>.ts.net/
+```
+
+Turn on HTTPS certificates in your tailnet once (Tailscale admin console › DNS), then open the address from the logs
+on a device in your tailnet. The welcome tour connects your model account and GitHub, as on any server.
+
+How it is protected:
+
+- **No published port.** The service listens on 127.0.0.1 inside the container only. Tailscale runs inside the
+  container (userspace networking: no root, no `NET_ADMIN`, no `/dev/net/tun`) and puts the web UI on your tailnet
+  with `tailscale serve`. Do not add `ports:` and do not put a public reverse proxy or Tailscale Funnel in front:
+  Taskdesk has no password of its own, the network is the login, and whoever reaches the web UI can run commands.
+- **Only your logins.** `TASKDESK_ALLOWED_LOGINS` (comma list) names the Tailscale logins that may use it; without it,
+  the login that owns the node. A node from a tagged auth key has no owner, so the variable is required there and the
+  container does not start without it. Any other device of the tailnet gets 403.
+- **Not root.** Everything runs as the user `taskdesk` (uid 10001); the app is read only.
+- **Keys from the environment or the welcome tour only.** Nothing secret is in the image. `TS_AUTHKEY` is dropped
+  before the service starts, but it stays in the container's configuration (`docker inspect`), so use a one-off key.
+  Agents run as the same user as the service: like on any single-person server they can read what the service reads.
+- **Your data in two volumes:** `/srv/taskdesk` (tasks, settings, tokens, Tailscale's state) and `/home/taskdesk` (the
+  agents' home: repositories, `~/.claude`). Back them up; a new image keeps them.
+
+Updates: pull a new image (`docker compose pull && docker compose up -d`); the image never updates itself, and the
+update timer of a normal server install is not part of it. Not in the image yet: the server browser (and with it
+website logins and payments), Docker for the agents, several people on one server, and the phone app's direct
+listener (the phone app works through the web address). For all of that, install on a VM as above.
+
+Without Tailscale, `TASKDESK_NETWORK=none` starts it for a test: it then answers only inside the container
+(`docker exec <container> curl -H 'Host: 127.0.0.1' http://127.0.0.1:5270/`). Build it yourself with
+`docker build -t taskdesk .` in this repository.
+
 ## When something is off
 
 - **No join code in the login message:** the install is still running or stopped. `tail /var/log/taskdesk-bootstrap.log`;
