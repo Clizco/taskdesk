@@ -479,7 +479,6 @@ lane3() {
   shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
   shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1
   dark_shots
-  issue_shots  # last: these switch the app to its in-app demo
 }
 PIDS=()
 if [ "$LANES" -gt 1 ]; then
@@ -536,6 +535,9 @@ for i in ${PIDS[@]+"${!PIDS[@]}"}; do
   sed "s/^/[lane $((i + 2))] /" "$OUT/lane-$((i + 2)).log"
 done
 [ "$LANES" -gt 1 ] || { lane2; lane3; }
+# Last, on the first simulator (as before the lanes): these switch the app to its in-app demo, and the issue page
+# did not open on a fresh simulator of lane 3.
+issue_shots
 for d in ${EXTRA[@]+"${EXTRA[@]}"}; do xcrun simctl shutdown "$d" 2>/dev/null || true; xcrun simctl delete "$d" 2>/dev/null || true; done
 rm -f "$OUT"/lane-*.log "$OUT"/boot-*.log
 cat "$OUT/server.log"
