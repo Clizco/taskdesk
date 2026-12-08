@@ -4,18 +4,26 @@ name: iOS
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
 on:
   pull_request:
+    # labeled/unlabeled: the label ios-shots runs every shot on the PR.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
+  # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
+  push:
+    branches: [master]
     paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # Another label added or taken off a PR: a group of its own (the job skips), so it never cancels the real run.
+  group: ios-${{ github.ref }}-${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'ios-shots' && github.run_id || 'run' }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build and screenshots
+    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ios-shots'
     # Depot's macOS 26 runner (Xcode 26.6) in the maintainers' repository, GitHub's macos-26 for fork PRs.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26' }}
@@ -47,6 +55,9 @@ jobs:
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
             -only-testing:TaskdeskTests -quiet
       - name: Screenshots
+        # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
+        env:
+          SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
         run: ./scripts/ios-shots.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
