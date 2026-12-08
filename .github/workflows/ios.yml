@@ -31,18 +31,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: brew install xcodegen
-      # The simulators boot while the app builds (a first boot takes about a minute): the one for the tests and the
-      # first screenshot lane, and two more of its model for the other lanes (scripts/ios-shots.sh, SHOTS_EXTRA).
-      - name: Boot the simulators (in the background)
-        run: |
-          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
-          read -r DTYPE DRUNTIME < <(xcrun simctl list devices -j | python3 -c 'import json,sys
-          for rt, v in json.load(sys.stdin)["devices"].items():
-            for x in v:
-              if x["udid"] == sys.argv[1]: print(x["deviceTypeIdentifier"], rt)' "$DEV")
-          EXTRA="$(xcrun simctl create "Taskdesk shots 2" "$DTYPE" "$DRUNTIME") $(xcrun simctl create "Taskdesk shots 3" "$DTYPE" "$DRUNTIME")"
-          echo "SHOTS_DEVICE=$DEV" >> "$GITHUB_ENV"; echo "SHOTS_EXTRA=$EXTRA" >> "$GITHUB_ENV"
-          for d in $DEV $EXTRA; do nohup xcrun simctl boot "$d" > "$RUNNER_TEMP/boot-$d.log" 2>&1 & done
       - name: Build for the simulator
         working-directory: ios
         run: |
@@ -54,7 +42,7 @@ jobs:
       - name: Unit tests (the list rules, web/view.cases.json)
         working-directory: ios
         run: |
-          DEV="$SHOTS_DEVICE"; xcrun simctl bootstatus "$DEV" -b > /dev/null
+          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           # The build above already built the tests (build-for-testing): no second build of the app here.
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
             -only-testing:TaskdeskTests -quiet

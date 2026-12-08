@@ -303,10 +303,10 @@ shot() { # name, most seconds to wait, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
   xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@" > /dev/null
-  # A shot whose app acts by itself (sends, a web page that loads) keeps its fixed wait, so the checks after it see
+  # A shot whose app acts by itself (sends, a web page that loads, opens an issue after the list) keeps its fixed wait, so the checks after it see
   # the result. Every other shot is taken once the screen stood still for 3 frames in a row (at least 3 s after the
   # launch, at most the given wait). SHOTS_FIXED=1: the fixed wait everywhere.
-  case " $* " in *" -demoSend "*|*" -demoSendPicks "*|*" -demoBrowser "*|*" -demoInAppLink "*|*" -demoPreviewPage "*) local fixed=1 ;; *) local fixed="${SHOTS_FIXED:-}" ;; esac
+  case " $* " in *" -demoSend "*|*" -demoSendPicks "*|*" -demoBrowser "*|*" -demoInAppLink "*|*" -demoPreviewPage "*|*" -demoIssue "*) local fixed=1 ;; *) local fixed="${SHOTS_FIXED:-}" ;; esac
   if [ -n "$fixed" ]; then sleep "$wait"; snap "$OUT/$name.png"; echo "$name: ${wait}s"; return; fi
   local start=$SECONDS a="$OUT/.$name.a.png" b="$OUT/.$name.b.png" same=0
   sleep 3; snap "$a"
