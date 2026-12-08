@@ -288,7 +288,8 @@ struct IssuesView: View {
         .onChange(of: store.issueList?.issues.count, initial: true) { _, _ in
             if editing == nil, let k = UserDefaults.standard.string(forKey: "demoIssue"), let i = store.issueList?.issues.first(where: { $0.key == k }) {
                 UserDefaults.standard.removeObject(forKey: "demoIssue")
-                editing = i
+                // A sheet asked for while the tab still switches is dropped (a busy simulator, the CI lanes): wait a moment.
+                Task { try? await Task.sleep(for: .milliseconds(600)); editing = i }
             }
         }
         #endif
