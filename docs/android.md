@@ -1,6 +1,6 @@
 # The Android app
 
-Fully supported: every feature of the iPhone app, on Google Play as `dev.taskdesk.mobile`. Install and pair: SETUP.md,
+Fully supported: every feature of the iPhone app, as `dev.taskdesk.mobile` (Google Play soon; until then the APK). Install and pair: SETUP.md,
 "6b1. Android app". This page is for people who build, pair or host it.
 
 Maintainers: the plan it was built by, the decisions, the security review and how it is released (signing, Google Play)
