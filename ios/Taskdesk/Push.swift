@@ -56,6 +56,8 @@ final class Push: NSObject, ObservableObject {
     func start() {
         let center = UNUserNotificationCenter.current()
         center.setNotificationCategories(Self.categories)
+        // Simulator walkthroughs and CI screenshots (-demoPair): no permission alert over the shots.
+        if UserDefaults.standard.string(forKey: "demoPair") != nil { Task { await refreshPermission() }; return }
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             Task { @MainActor in
                 await self.refreshPermission()

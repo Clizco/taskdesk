@@ -36,6 +36,7 @@ jobs:
       - name: Boot the simulators (in the background)
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+          echo "Runner: $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
           xcrun simctl shutdown "$DEV" 2>/dev/null || true
           EXTRA="$(xcrun simctl clone "$DEV" "Taskdesk shots 2") $(xcrun simctl clone "$DEV" "Taskdesk shots 3")"
           echo "SHOTS_DEVICE=$DEV" >> "$GITHUB_ENV"; echo "SHOTS_EXTRA=$EXTRA" >> "$GITHUB_ENV"
