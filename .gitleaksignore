@@ -12,3 +12,5 @@ e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-
 e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-api-key:50
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:5
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:50
+# The made-up provider key in server/settingsapi.test.ts (made at run time since the next commit).
+cd82613313f8e027d996b1ad5a6654ee32350241:server/settingsapi.test.ts:generic-api-key:104

@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REGISTER, changeText, checkValue, decide, findSetting, levelOf, maskValue, placesDiff, rowOf, searchSettings, shown } from './settingsreg.ts';
+import { REGISTER, availableHere, changeText, checkValue, decide, findSetting, levelOf, maskValue, placesDiff, rowOf, searchSettings, shown } from './settingsreg.ts';
 import { SETTINGS_INDEX } from '../web/settingssearch.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ENV = { server: true, mp: true };
+const ENV = { server: true, mp: true, admin: true, off: [] as string[] };
 
 test('every field POST /api/settings takes has an entry in the register', () => {
   const src = fs.readFileSync(path.join(here, 'routes/settings.ts'), 'utf8');
@@ -58,9 +58,40 @@ test('ids with parameters resolve, a site keeps its dots', () => {
 test('search: by id, prefix and words; settings of another kind of install stay out', () => {
   assert.deepEqual(searchSettings('care.repair', ENV).map((e) => e.id), ['care.repair']);
   assert.deepEqual(searchSettings('care.', ENV).map((e) => e.id).sort(), ['care.nightly', 'care.repair', 'care.reports']);
-  assert.ok(searchSettings('keep awake', { server: false, mp: false }).some((e) => e.id === 'computer.keepAwake'));
+  assert.ok(searchSettings('keep awake', { server: false, mp: false, admin: true, off: [] }).some((e) => e.id === 'computer.keepAwake'));
   assert.ok(!searchSettings('keep awake', ENV).some((e) => e.id === 'computer.keepAwake'), 'keep awake is a computer\'s');
-  assert.ok(!searchSettings('', { server: false, mp: false }).some((e) => e.id === 'tasks.onlyMine'), 'only with several people');
+  assert.ok(!searchSettings('', { server: false, mp: false, admin: true, off: [] }).some((e) => e.id === 'tasks.onlyMine'), 'only with several people');
+});
+
+test('one rule for where a setting works: absent, unavailable with the reason and where, or available', () => {
+  const e = (id: string) => findSetting(id)!;
+  const computer = { server: false, mp: false, admin: true, off: [] as string[] };
+  const oneServer = { server: true, mp: false, admin: true, off: [] as string[] };
+  const shared = { server: true, mp: true, admin: true, off: [] as string[] };
+  const key = e('providers.openrouter.key');
+  // A provider key: in the key store on a computer, each person's own on a shared server, the env file on a server for one.
+  assert.equal(availableHere(key.entry, computer, key.params), true);
+  assert.equal(availableHere(key.entry, shared, key.params), true);
+  const off = availableHere(key.entry, oneServer, key.params);
+  assert.ok(typeof off === 'object' && /etc\/taskdesk\/env/.test(off.where ?? ''), JSON.stringify(off));
+  // A server's setting does not exist on a computer (and the other way round): not listed, 404.
+  assert.equal(availableHere(e('computer.runWithoutAsking').entry, computer), false);
+  assert.equal(availableHere(e('computer.runWithoutAsking').entry, oneServer), true);
+  assert.equal(availableHere(e('computer.keepAwake').entry, oneServer), false);
+  // An admin's setting: anyone with one person; on a shared server only an admin.
+  assert.equal(availableHere(e('places.default').entry, oneServer), true);
+  assert.equal(availableHere(e('places.default').entry, shared), true);
+  assert.match((availableHere(e('places.default').entry, { ...shared, admin: false }) as { why: string }).why, /admin/);
+  assert.equal(availableHere(e('tasks.sameTask').entry, { ...shared, admin: false }), true, 'a person setting stays each person\'s');
+  // A messenger turned off on this server.
+  const tg = e('messenger.telegram.allow');
+  assert.match((availableHere(tg.entry, { ...shared, off: ['telegram'] }, tg.params) as { why: string }).why, /turned off/);
+  assert.equal(availableHere(e('messenger.slack.allow').entry, { ...shared, off: ['telegram'] }, e('messenger.slack.allow').params), true);
+  assert.equal(typeof availableHere(e('whatsapp.allow').entry, { ...computer, off: ['whatsapp'] }), 'object');
+  // The row says so: level never with the reason and where.
+  const row = rowOf(key.entry, 'providers.openrouter.key', true, true, off as { why: string; where?: string });
+  assert.equal(row.level, 'never');
+  assert.match(row.where ?? '', /env/);
 });
 
 test('levels: trust waits for the person, money waits, secrets an agent holds anyway are free, never is never', () => {

@@ -17,6 +17,9 @@ import { isServer } from './mode.ts';
 import { userName } from './settings.ts';
 import { type ChatEvent, type Task, DATA_DIR, addEvent, getEvents, getTask, patchEvent } from './store.ts';
 import { activity } from './activity.ts';
+import { isAdmin } from './authz.ts';
+import { whatsappAvailable } from './whatsapp.ts';
+import { messengersOff } from './routes/channels.ts';
 import {
   type ApiReq,
   type Env,
@@ -34,13 +37,19 @@ import {
   searchSettings,
   shown,
   shownHere,
+  unavailableHere,
 } from './settingsreg.ts';
 
 type Result = { status: number; body: unknown };
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
-const envNow = (): Env => ({ server: isServer(), mp: isMultiplayer() });
 export const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 const agentTask = (ctx: Ctx): string | undefined => (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via);
+/** Where this runs and for whom (settingsreg.ts `Env`): the mode, and for the person a change runs as, whether they are
+ *  an admin; the messengers this server turned off. */
+function envFor(ctx: Ctx): Env {
+  const mp = isMultiplayer();
+  return { server: isServer(), mp, admin: !mp || isAdmin(applyCtxOf(ctx)), off: [...(whatsappAvailable() ? [] : ['whatsapp']), ...messengersOff()] };
+}
 
 /** The person a change runs as: the caller itself, or for an agent the owner of its task. */
 function personCtx(owner: string | null): Ctx {
@@ -61,7 +70,7 @@ async function call(ctx: Ctx, req: ApiReq): Promise<Result> {
 type Cache = Map<string, Promise<unknown>>;
 async function readValue(ctx: Ctx, entry: Setting, params: Params, cache: Cache = new Map()): Promise<unknown> {
   if (!entry.read || entry.scope === 'device') return undefined;
-  const r = entry.read(params, envNow());
+  const r = entry.read(params, envFor(ctx));
   if (!cache.has(r.path)) {
     const got = call(ctx, { method: 'GET', path: r.path }).then((x) => (x.status < 400 ? x.body : undefined));
     cache.set(r.path, Promise.race([got, new Promise((ok) => setTimeout(() => ok(undefined), 5000).unref())]));
@@ -77,7 +86,7 @@ async function readValue(ctx: Ctx, entry: Setting, params: Params, cache: Cache 
 
 async function paramsOf(ctx: Ctx, entry: Setting, cache: Cache): Promise<string[] | null> {
   if (!entry.each) return null;
-  const e = entry.each(envNow());
+  const e = entry.each(envFor(ctx));
   if (Array.isArray(e)) return e;
   if (!cache.has(e.path)) cache.set(e.path, call(ctx, { method: 'GET', path: e.path }).then((x) => (x.status < 400 ? x.body : undefined)));
   const body = await cache.get(e.path);
@@ -93,25 +102,25 @@ async function paramsOf(ctx: Ctx, entry: Setting, cache: Cache): Promise<string[
  *  their values (a secret only as set or not). A parametric setting lists once per known value (each provider, each
  *  messenger), else as its pattern. */
 export async function listSettings(ctx: Ctx, query?: string): Promise<SettingRow[]> {
-  const env = envNow();
+  const env = envFor(ctx);
   const cache: Cache = new Map();
   const q = String(query ?? '').trim();
   const exact = q ? findSetting(q) : null;
-  if (exact && !isPattern(q) && shownHere(exact.entry, env)) return [rowOf(exact.entry, q, await readValue(ctx, exact.entry, exact.params, cache), true)];
+  if (exact && !isPattern(q) && shownHere(exact.entry, env)) return [rowOf(exact.entry, q, await readValue(ctx, exact.entry, exact.params, cache), true, unavailableHere(exact.entry, env, exact.params))];
   const rows = await Promise.all(
     searchSettings(q, env).map(async (entry) => {
-      if (!isPattern(entry.id)) return [rowOf(entry, entry.id, await readValue(ctx, entry, {}, cache), true)];
+      if (!isPattern(entry.id)) return [rowOf(entry, entry.id, await readValue(ctx, entry, {}, cache), true, unavailableHere(entry, env))];
       const values = await paramsOf(ctx, entry, cache);
-      if (!values?.length) return [rowOf(entry, entry.id, undefined, false)];
+      if (!values?.length) return [rowOf(entry, entry.id, undefined, false, unavailableHere(entry, env))];
       const key = /<(\w+)/.exec(entry.id)![1];
-      return Promise.all(values.map(async (v) => rowOf(entry, idWith(entry.id, { [key]: v }), await readValue(ctx, entry, { [key]: v }, cache), true)));
+      return Promise.all(values.map(async (v) => rowOf(entry, idWith(entry.id, { [key]: v }), await readValue(ctx, entry, { [key]: v }, cache), true, unavailableHere(entry, env, { [key]: v }))));
     }),
   );
   return rows.flat();
 }
 
 async function runWrite(ctx: Ctx, entry: Setting, params: Params, value: unknown, from: unknown): Promise<Result> {
-  const reqs = entry.write!(value, params, envNow(), from);
+  const reqs = entry.write!(value, params, envFor(ctx), from);
   let last: Result = { status: 200, body: { ok: true } };
   for (const r of Array.isArray(reqs) ? reqs : [reqs]) {
     last = await call(ctx, r);
@@ -134,9 +143,14 @@ function scrub(v: unknown, depth = 0): unknown {
  *  free, waits on a card when approve (202), is refused when never (403). */
 export async function setSetting(ctx: Ctx, id: string, value: unknown, why?: string): Promise<Result> {
   const found = findSetting(id);
-  if (!found || !shownHere(found.entry, envNow())) return { status: 404, body: { error: `No setting "${id}" here. settings_get lists them (GET /api/settings/all).` } };
+  const env = envFor(ctx);
+  if (!found || !shownHere(found.entry, env)) return { status: 404, body: { error: `No setting "${id}" here. settings_get lists them (GET /api/settings/all).` } };
   const { entry, params } = found;
   if (isPattern(id)) return { status: 400, body: { error: `Name the one you mean: ${entry.id} with its ${Object.keys(params).join(', ') || 'part'} filled in.` } };
+  // Exists but cannot be changed here (settingsreg.ts availableHere): refused for everyone, with no card that could only
+  // fail on Apply.
+  const off = unavailableHere(entry, env, params);
+  if (off) return { status: 403, body: { refused: true, level: 'never', unavailable: true, error: `${entry.title}: ${off.why}`, ...(off.where ? { where: off.where } : {}) } };
   if (entry.scope === 'device' || !entry.write) {
     return { status: 403, body: { refused: true, level: 'never', error: `${entry.title}: ${entry.why ?? 'not changed through the API.'}`, ...(entry.where ? { where: entry.where } : {}) } };
   }

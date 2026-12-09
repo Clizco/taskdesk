@@ -31,8 +31,19 @@ export type SettingType =
   | { kind: 'object' }
   /** a one-time action (sync now, import): the value is its argument (or true); nothing to read */
   | { kind: 'action' };
-/** Where Taskdesk runs: some settings exist only on a server, only on a computer, only with several people. */
-export type Env = { server: boolean; mp: boolean };
+/** Where Taskdesk runs and who asks: some settings exist only on a server, only on a computer, only with several people
+ *  (`only`); some exist but cannot be changed here (`available`): an admin's setting for someone who is not one, a provider
+ *  key on a server for one person (keys go into its env file), a messenger turned off on this server. */
+export type Env = {
+  server: boolean;
+  mp: boolean;
+  /** The person (for an agent: its task's owner) is an admin here; always true with one person. */
+  admin: boolean;
+  /** Messengers turned off on this server (`TASKDESK_WHATSAPP=off`, `TASKDESK_TELEGRAM=off`, …). */
+  off: string[];
+};
+/** Why a setting that exists here cannot be changed here, and where it is done instead. */
+export type Unavailable = { why: string; where?: string };
 export type Only = 'server' | 'computer' | 'mp';
 export type Params = Record<string, string>;
 export type ApiReq = { method: 'GET' | 'POST' | 'DELETE'; path: string; body?: Record<string, unknown> };
@@ -59,6 +70,8 @@ export type Setting = {
   /** Fields of POST /api/settings this entry covers (settingsreg.test.ts checks every field has one). */
   fields?: string[];
   only?: Only[];
+  /** Whether it can be changed here (null: yes). Checked with `availableHere`, the one rule for both `only` and this. */
+  available?: (env: Env, p: Params) => Unavailable | null;
   /** Parameter values to list in settings_get (providers, messengers); without it a parametric entry lists as its pattern. */
   each?: (env: Env) => ReadReq | string[];
   read?: (p: Params, env: Env) => ReadReq;
@@ -97,6 +110,9 @@ const addsWaits = (from: unknown, to: unknown): Level => (asList(to).some((x) =>
 /** A list change that takes something out waits for the person (sensitive sites: fewer wiped sign-ins); adding is free. */
 const removesWaits = (from: unknown, to: unknown): Level => (asList(from).some((x) => !asList(to).includes(x)) ? 'approve' : 'free');
 const VAULT_ORDER = ['free', 'approval', 'never'];
+/** A messenger turned off on this server: its routes answer 404, so nothing can be set. */
+const messengerOn = (id: (p: Params) => string) => (env: Env, p: Params): Unavailable | null =>
+  env.off.includes(id(p)) ? { why: `${id(p)} is turned off on this server.`, where: `The server's settings: an admin removes TASKDESK_${id(p).toUpperCase()}=off` } : null;
 
 export const REGISTER: Setting[] = [
   // General
@@ -147,6 +163,11 @@ export const REGISTER: Setting[] = [
   {
     id: 'providers.<provider>.key', title: 'Provider key', description: 'The API key of a provider (OpenRouter, a custom endpoint). Never shown; settings_get says whether one is set. An empty value removes it.', type: str(500), scope: 'person', secret: true, section: 'accounts', label: 'Add a provider',
     level: 'approve', why: 'A key decides which account (and whose money) your agents run on.',
+    // A server for one person keeps provider keys only in its env file (root only): the app cannot set them there.
+    available: (env) =>
+      env.server && !env.mp
+        ? { why: 'On a server for one person, provider keys live in the server\'s env file, which only its admin (root) changes.', where: 'The server\'s /etc/taskdesk/env: add TASKDESK_SECRET_<KEY NAME>=<key> and restart Taskdesk (⇧A shows the key name)' }
+        : null,
     each: () => ({ path: '/api/providers', pick: (b) => (b?.providers ?? []).filter((p: { key?: string }) => p.key).map((p: { id: string }) => p.id) }),
     read: (p) => ({ path: '/api/providers', pick: (b) => !!(b?.providers ?? []).find((x: { id: string }) => x.id === p.provider)?.ready }),
     write: (v, p) => ({ method: 'POST', path: `/api/providers/${enc(p.provider)}/key`, body: { value: v } }),
@@ -299,6 +320,7 @@ export const REGISTER: Setting[] = [
   {
     id: 'whatsapp.allow', title: 'Who may write to the assistant (WhatsApp)', description: 'The phone numbers that reach your agent on WhatsApp. The whole list.', type: { kind: 'list' }, scope: 'person', section: 'whatsapp', label: 'Who may write to the assistant',
     level: addsWaits, why: 'Every number on the list can command your agent.',
+    available: messengerOn(() => 'whatsapp'),
     read: () => ({ path: '/api/whatsapp/status', pick: (b) => b?.allow ?? [] }),
     write: (v) => ({ method: 'POST', path: '/api/whatsapp/allow', body: { numbers: v } }),
   },
@@ -309,6 +331,7 @@ export const REGISTER: Setting[] = [
   {
     id: 'messenger.<messenger>.setup', title: 'Connect a messenger bot', description: 'Connects the assistant to your own Telegram / Slack / Discord bot or mailbox: the fields its page asks for (token; Slack botToken + appToken; email address, password, servers).', type: { kind: 'object' }, scope: 'person', level: 'free', secret: true, section: 'chats', label: 'Personal assistant',
     each: () => MESSENGERS,
+    available: messengerOn((p) => p.messenger),
     read: (p) => ({ path: `/api/channels/${enc(p.messenger)}`, pick: (b) => b?.state === 'connected' || !!b?.bot }),
     write: (v, p) => ({ method: 'POST', path: `/api/channels/${enc(p.messenger)}/setup`, body: v as Record<string, unknown> }),
   },
@@ -316,16 +339,19 @@ export const REGISTER: Setting[] = [
     id: 'messenger.<messenger>.allow', title: 'Who may write to the assistant', description: 'The accounts (ids, addresses) that reach your agent on this messenger. The whole list.', type: { kind: 'list' }, scope: 'person', section: 'chats', label: 'Personal assistant',
     level: addsWaits, why: 'Every account on the list can command your agent.',
     each: () => MESSENGERS,
+    available: messengerOn((p) => p.messenger),
     read: (p) => ({ path: `/api/channels/${enc(p.messenger)}`, pick: (b) => b?.allow ?? [] }),
     write: (v, p) => ({ method: 'POST', path: `/api/channels/${enc(p.messenger)}/allow`, body: { ids: v } }),
   },
   {
     id: 'messenger.<messenger>.link', title: 'Link your messenger account', description: 'Makes a one-time code; the account that sends it to the bot is linked to you. The code shows on the messenger\'s Settings page.', type: action, scope: 'person', section: 'chats', label: 'Personal assistant',
     level: 'approve', why: 'Whoever sends the code can command your agent.',
+    available: messengerOn((p) => p.messenger),
     write: (_v, p) => ({ method: 'POST', path: `/api/channels/${enc(p.messenger)}/link` }),
   },
   {
     id: 'messenger.<messenger>.unlink', title: 'Disconnect a messenger', description: 'Disconnects the bot or mailbox and forgets its token.', type: action, scope: 'person', level: 'free', section: 'chats', label: 'Personal assistant',
+    available: messengerOn((p) => p.messenger),
     write: (_v, p) => ({ method: 'POST', path: `/api/channels/${enc(p.messenger)}/unlink` }),
   },
   // Inbox
@@ -440,13 +466,24 @@ function matchId(parts: string[], want: string[]): Params | null {
 export const idWith = (pattern: string, params: Params) => pattern.replace(/<(\w+)(?:\.\.\.)?>/g, (_, k: string) => params[k] ?? `<${k}>`);
 export const isPattern = (id: string) => /<\w+(?:\.\.\.)?>/.test(id);
 
-/** Does the entry exist here (a server, a computer, several people)? */
-export function shownHere(entry: Setting, env: Env): boolean {
+/** The one rule for where a setting works: `false` when it does not exist here at all (`only`: a server's setting on a
+ *  computer, a shared server's with one person; not listed, 404), an `Unavailable` when it exists but cannot be changed
+ *  here (an admin's setting on a shared server for someone who is not one, or the entry's own `available`: listed with
+ *  level never and the reason, refused for the person too), else `true`. */
+export function availableHere(entry: Setting, env: Env, params: Params = {}): boolean | Unavailable {
   const only = entry.only ?? [];
   if (only.includes('server') && !env.server) return false;
   if (only.includes('computer') && env.server) return false;
   if (only.includes('mp') && !env.mp) return false;
-  return true;
+  if (entry.scope === 'admin' && env.mp && !env.admin) return { why: 'Only an admin of this server changes this.', where: `An admin of this server, in Settings (${entry.label ?? entry.section})` };
+  return entry.available?.(env, params) ?? true;
+}
+/** Does the entry exist here (a server, a computer, several people)? */
+export const shownHere = (entry: Setting, env: Env) => availableHere(entry, env) !== false;
+/** Why the entry cannot be changed here (with these parameters), or null when it can. */
+export function unavailableHere(entry: Setting, env: Env, params: Params = {}): Unavailable | null {
+  const a = availableHere(entry, env, params);
+  return typeof a === 'object' ? a : null;
 }
 
 /** Entries an agent searches: by id, id prefix or words (title, description, section). Empty query: all. */
@@ -537,7 +574,8 @@ export function changeText(entry: Setting, id: string, from: unknown, to: unknow
 
 /** One row of settings_get / GET /api/settings/all. */
 export type SettingRow = { id: string; title: string; description: string; type: SettingType; scope: Scope; level: string; section: string; value?: unknown; why?: string; where?: string; secret?: boolean };
-export function rowOf(entry: Setting, id: string, value: unknown, withValue: boolean): SettingRow {
+export function rowOf(entry: Setting, id: string, value: unknown, withValue: boolean, unavailable?: Unavailable | null): SettingRow {
+  if (unavailable) return { ...rowOf(entry, id, value, withValue), level: 'never', why: unavailable.why, ...(unavailable.where ? { where: unavailable.where } : {}) };
   return {
     id,
     title: entry.title,

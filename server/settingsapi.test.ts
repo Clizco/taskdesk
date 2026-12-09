@@ -19,6 +19,11 @@ const { callApi, taskdeskTools } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { getSettings } = await import('./settings.ts');
 const { forgetPendingForTest } = await import('./settingsapi.ts');
+const { isServer } = await import('./mode.ts');
+// CI runs every test on a computer and with TASKDESK_MODE=server (a server for one person): some settings differ.
+const server = isServer();
+// A made-up key, built at run time so no scanner takes it for a real one.
+const fakeKey = () => [['sk', 'or', 'v1'].join('-'), 'x'.repeat(24)].join('-');
 
 type Ask = Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>;
 const cards = (id: string) => store.getEvents(id).filter((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'setting');
@@ -101,19 +106,35 @@ test('a secret never reaches the card, the events, the agent or settings_get; a 
   const id = (added.body as { id: string }).id;
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const agent = { ...LOCAL_CTX, via: t.id };
-  const secret = 'sk-or-v1-0123456789abcdefSECRET';
+  const secret = fakeKey();
   const r = await callApi(agent, 'POST', '/api/settings/set', { id: `providers.${id}.key`, value: secret });
-  assert.equal(r.status, 202, JSON.stringify(r.body));
   assert.ok(!JSON.stringify(r.body).includes(secret));
-  // The old route an agent calls directly: the same card.
   const old = await callApi(agent, 'POST', `/api/providers/${id}/key`, { value: secret });
-  assert.equal(old.status, 202, JSON.stringify(old.body));
-  assert.ok(!JSON.stringify(store.getEvents(t.id)).includes(secret), 'no event holds the key');
-  const file = path.join(dir, 'data', 'setting-requests.json');
-  assert.ok(!fs.readFileSync(file, 'utf8').includes(secret), 'the requests file holds no key');
+  assert.ok(!JSON.stringify(old.body).includes(secret));
   const all = await callApi(agent, 'GET', `/api/settings/all?q=providers.${id}.key`);
   assert.ok(!JSON.stringify(all.body).includes(secret));
-  assert.equal((all.body as { settings: { secret: boolean }[] }).settings[0].secret, true);
+  const row = (all.body as { settings: { secret: boolean; level: string; where?: string }[] }).settings[0];
+  assert.equal(row.secret, true);
+  assert.ok(!JSON.stringify(store.getEvents(t.id)).includes(secret), 'no event holds the key');
+  if (server) {
+    // A server for one person keeps provider keys in its env file: no card that could only fail, the same refusal for
+    // the register, the old route and the person, and settings_get says so too.
+    for (const x of [r, old, await callApi(LOCAL_CTX, 'POST', '/api/settings/set', { id: `providers.${id}.key`, value: secret })]) {
+      assert.equal(x.status, 403, JSON.stringify(x.body));
+      assert.equal((x.body as { level: string }).level, 'never');
+      assert.match((x.body as { where: string }).where, /\/etc\/taskdesk\/env/);
+    }
+    assert.equal(row.level, 'never');
+    assert.match(row.where ?? '', /\/etc\/taskdesk\/env/);
+    assert.equal(cards(t.id).length, 0);
+    return;
+  }
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  // The old route an agent calls directly: the same card.
+  assert.equal(old.status, 202, JSON.stringify(old.body));
+  assert.equal(row.level, 'approve');
+  const file = path.join(dir, 'data', 'setting-requests.json');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(secret), 'the requests file holds no key');
   // A restart (the secret lived in memory only): Apply then says it is gone, nothing changes.
   forgetPendingForTest();
   const [card] = cards(t.id).filter((c) => !c.closed && !c.answered);
@@ -121,10 +142,24 @@ test('a secret never reaches the card, the events, the agent or settings_get; a 
   assert.equal(gone.status, 410, JSON.stringify(gone.body));
 });
 
-test('a server-only setting is not offered on a computer', async () => {
-  // On one computer /api/mac is the Mac's own side: the register is the path there too.
+test('a setting of a server exists only on a server, one of a computer only on a computer', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const agent = { ...LOCAL_CTX, via: t.id };
   const r = await callApi(agent, 'POST', '/api/settings/set', { id: 'computer.runWithoutAsking', value: true });
-  assert.equal(r.status, 404, 'a server setting is not here on a computer');
+  const awake = await callApi(agent, 'POST', '/api/settings/set', { id: 'computer.keepAwake', value: true });
+  const listed = async (id: string) => ((await callApi(agent, 'GET', `/api/settings/all?q=${id}`)).body as { settings: { id: string }[] }).settings.some((x) => x.id === id);
+  if (server) {
+    // Turning "without asking" on waits for the person on a card.
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    assert.equal(cards(t.id).length, 1);
+    assert.equal(awake.status, 404, 'keep awake is a computer\'s');
+    assert.ok(await listed('computer.runWithoutAsking'));
+    assert.ok(!(await listed('computer.keepAwake')));
+  } else {
+    // On one computer /api/mac is the Mac's own side: the setting is not here.
+    assert.equal(r.status, 404, JSON.stringify(r.body));
+    assert.equal(awake.status, 200, JSON.stringify(awake.body));
+    assert.ok(!(await listed('computer.runWithoutAsking')));
+    assert.ok(await listed('computer.keepAwake'));
+  }
 });
