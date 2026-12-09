@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,8 +76,14 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     val opts = card.options.orEmpty()
     RaisedCard(if (proposal) "Taskdesk suggests" else "Needs you", strong = true) {
-        Markdown(card.question.orEmpty())
-        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true) }
+        // Links (docs/cards.md "Links on cards"): a line that is only a link is a button there, the card's first one dark
+        // (not on a passkey card: its passkey button is the action); the `links` field's ones follow in a row.
+        val lead = card.approval == null
+        val qLinks = Md.linkLines(card.question.orEmpty()).isNotEmpty()
+        val cLinks = Md.linkLines(card.context.orEmpty()).isNotEmpty()
+        Markdown(card.question.orEmpty(), links = if (lead) LinkButtons.Primary else LinkButtons.Plain)
+        card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, links = if (lead && !qLinks) LinkButtons.Primary else LinkButtons.Plain) }
+        LinkButtonRow(restLinks(card, card.question, card.context), primary = lead && !qLinks && !cLinks)
         if (Cards.wantsText(card)) Text(card.input?.placeholder?.let { "Answer below: $it" } ?: "Answer in the reply box below.", color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
         val choices = opts.filter { !it.isRemind }
         val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.label + (it.description ?: "")) }
@@ -126,31 +130,13 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
         }
         card.approval?.takeIf { it.done == null }?.let { ap -> Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { "Approve: $it" } ?: "Open the approval page") } }
         card.browser?.let { u -> LiveBrowserButton(u) { a.openBrowser(u) } }
-        Links(card, a)
     }
 }
 
-/** A card's link chips: a tap opens the link the set way (Settings › Behavior › Open links), holding it the other way once. */
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun Links(card: ChatEvent, a: CardActions) {
-    val links = card.links.orEmpty()
-    if (links.isEmpty()) return
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        links.forEach { l ->
-            Text(
-                l.label.ifBlank { l.url }, maxLines = 1, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                    .combinedClickable(
-                        onClick = { a.openUrl(l.url) },
-                        onLongClick = { dev.taskdesk.mobile.LinkOpening.open(ctx, l.url, inApp = !dev.taskdesk.mobile.LinkOpening.inApp.value) },
-                        onLongClickLabel = "Open it the other way",
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            )
-        }
-    }
+/** A card's `links` that need a button: none its text already shows as one (web/LinkButtons.tsx `cardLinks`). */
+private fun restLinks(card: ChatEvent, vararg texts: String?): List<Pair<String, String>> {
+    val inText = texts.flatMap { Md.linkLines(it.orEmpty()).map { l -> l.url } }.toSet()
+    return card.links.orEmpty().filter { it.url !in inText }.distinctBy { it.url }.map { it.label to it.url }
 }
 
 /** The open done card: the summary, the to-dos, the next steps as one list with boxes (one tap ticks, Go on sends the
@@ -163,8 +149,8 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
     val s = Cards.doneSteps(steps)
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     RaisedCard("Done", strong = true) {
-        Markdown(card.summary.orEmpty())
-        Links(card, a)
+        Markdown(card.summary.orEmpty(), links = LinkButtons.Primary)
+        LinkButtonRow(restLinks(card, card.summary), primary = Md.linkLines(card.summary.orEmpty()).isEmpty())
         if (!card.todos.isNullOrEmpty()) Section("Your to-dos")
         card.todos.orEmpty().forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,7 +206,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
         Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (open) Markdown(e.question.orEmpty()) else Text(e.question.orEmpty().replace(Regex("[*_`#]"), ""), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (open) Markdown(e.question.orEmpty(), links = LinkButtons.Plain) else Text(e.question.orEmpty().replace(Regex("[*_`#]"), ""), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (open) opts.forEachIndexed { i, o ->
             if (!o.isRemind) Text((if (answer?.picked?.contains(i) == true) "✓ " else "   ") + o.label, color = if (answer?.picked?.contains(i) == true) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
         }
@@ -241,7 +227,7 @@ fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("Done", style = MaterialTheme.typography.labelMedium, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
-        if (open) Markdown(e.summary.orEmpty()) else Text(Cards.firstSentence(e.summary.orEmpty()), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (open) Markdown(e.summary.orEmpty(), links = LinkButtons.Plain) else Text(Cards.firstSentence(e.summary.orEmpty()), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (picked.isNotEmpty()) Text("→ " + picked.joinToString(", "), style = MaterialTheme.typography.labelMedium, color = p.ink, fontWeight = FontWeight.Medium)
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
         if (open && picked.isEmpty()) steps.forEach { Text("→ ${it.label}", color = p.inkFaint, style = MaterialTheme.typography.bodySmall) }

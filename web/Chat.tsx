@@ -23,14 +23,14 @@ import {
 } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
-import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
+import { ArtifactCards, artifactsIn, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
+import { cardLinks, LinkButtons } from "./LinkButtons.tsx";
 import { I } from "./icons.tsx";
 import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
-import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
-import { LinkChoicePopup } from "./LinkChoice.tsx";
+import { openLink, openLinkAs, previewLink } from "./links.ts";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel, providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
@@ -595,70 +595,6 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
   );
 }
 
-export function LinkChips({ links: all }: { links: Link[] }) {
-  // Artifacts get their own card above.
-  const links = all.filter((l) => !isArtifact(l.url));
-  if (!links.length) return null;
-  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
-  // person told it to remember. ⌥-click or a right click always asks.
-  if (isServerMode()) return <ChoiceChips links={links} />;
-  return (
-    <div className="links" data-tip="All links of this task · L">
-      {links.map((l) => (
-        <a
-          key={l.url + l.label}
-          href={l.url}
-          target="_blank"
-          rel="noreferrer"
-          className="linkchip"
-          title={l.url}
-        >
-          <I.globe />
-          {l.label}
-          <I.external />
-        </a>
-      ))}
-    </div>
-  );
-}
-
-function ChoiceChips({ links }: { links: Link[] }) {
-  const [pick, setPick] = useState<{ link: Link; rect: DOMRect } | null>(null);
-  const ask = (link: Link, el: HTMLElement) => setPick({ link, rect: el.getBoundingClientRect() });
-  return (
-    <div className="links">
-      {links.map((l) => (
-        <a
-          key={l.url + l.label}
-          href={l.url}
-          target="_blank"
-          rel="noreferrer"
-          data-here=""
-          className="linkchip"
-          data-tip={`${l.url} · ⌥-click: choose again`}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
-            e.preventDefault();
-            if (!e.altKey && previewLink(l)) return; // desktop app: a tailnet or localhost page opens next to the chat
-            const how = linkChoice();
-            if (how && !e.altKey) openLinkAs(l.url, how);
-            else ask(l, e.currentTarget);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            ask(l, e.currentTarget);
-          }}
-        >
-          <I.globe />
-          <span className="lc-label">{l.label}</span>
-          <I.external />
-        </a>
-      ))}
-      {pick && <LinkChoicePopup link={pick.link} rect={pick.rect} onClose={() => setPick(null)} />}
-    </div>
-  );
-}
-
 /** Several options or next steps at once: a box next to each; ⇧1–9 ticks one, ⇧↵ sends them (newest card only). */
 export const PICK_TOGGLE = "taskdesk:pick-toggle";
 export const PICK_SEND = "taskdesk:pick-send";
@@ -840,9 +776,10 @@ export function AskCard({
           <I.chevron />
         </span>
       </button>
-      <Md text={ev.question} className="ask-q" />
+      <Md text={ev.question} className="ask-q" links="plain" />
       {ev.closed && <div className="ask-closed">{ev.closed}</div>}
-      {ev.context && <Md text={ev.context} className="ask-ctx" />}
+      {ev.context && <Md text={ev.context} className="ask-ctx" links="plain" />}
+      <LinkButtons links={cardLinks(ev.links, ev.question, ev.context)} primary={false} />
       {ev.options.some((o) => o.kind !== "remind") && (
         <div className="past-opts">
           {ev.options.map((o, i) =>
@@ -914,7 +851,6 @@ export function AskCard({
       )}
       <MediaList paths={mediaOf(ev)} />
       <ArtifactCards items={artifactsIn(ev.links, ev.question, ev.context)} />
-      <LinkChips links={ev.links} />
     </div>
   );
 }
@@ -971,7 +907,8 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           <I.chevron />
         </span>
       </button>
-      <Md text={ev.summary} />
+      <Md text={ev.summary} links="plain" />
+      <LinkButtons links={cardLinks(ev.links, ev.summary)} primary={false} />
       <MediaList paths={mediaOf(ev)} />
       <ArtifactCards items={artifactsIn(ev.links, ev.summary)} />
       {todos.length > 0 && (
@@ -1008,7 +945,6 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           <span className="fold-note">{answer.note}</span>
         </div>
       )}
-      <LinkChips links={ev.links} />
     </div>
   );
 }

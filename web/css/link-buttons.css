@@ -1,0 +1,16 @@
+/* link-buttons: loaded after styles.css (main.tsx imports every file in web/css). */
+/* Links on cards (docs/cards.md "Links on cards"): a line of a card's text that is only a link is a big button there
+   (md.tsx, linkline.ts), the `links` field's ones a row of the same buttons under the text (LinkButtons.tsx). The first
+   one of an open card is `.btn.primary` (the next action), the rest the plain `.btn`; Copy link sits next to each. */
+.card-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.md > .card-links:first-child { margin-top: 0; }
+.md > .card-links:last-child { margin-bottom: 0; }
+.card-link-line { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.md a.card-link, a.card-link { text-decoration: none; color: var(--ink); min-width: 0; max-width: 100%; }
+.md a.card-link.primary, a.card-link.primary { color: var(--on-action); }
+.card-link .card-link-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card-link svg { flex: none; width: 14px; height: 14px; opacity: 0.7; }
+.card-link-copy { flex: none; color: var(--ink-muted); }
+.card-link-copy.done { color: var(--ink); }
+/* The old way to copy (md.tsx `copyText`) needs a text field on the page for a moment, out of sight. */
+.offscreen-copy { position: fixed; left: -9999px; top: 0; opacity: 0; }

@@ -165,33 +165,6 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-/// Link chips like the Mac app.
-/// A card's links. A tap follows Settings › Behavior › Open links (the root's openURL, InAppBrowser.swift).
-struct LinkChips: View {
-    let links: [LinkItem]
-    var body: some View {
-        if !links.isEmpty {
-            FlowLayout(spacing: 6) {
-                ForEach(links, id: \.self) { l in
-                    if let u = URL(string: l.url) {
-                        Link(destination: u) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "link").font(.caption2).foregroundStyle(Palette.inkMuted)
-                                Text(l.label).font(.footnote).lineLimit(1)
-                            }
-                            .padding(.horizontal, 10).frame(height: 28)
-                            .background(Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                            .foregroundStyle(Palette.ink)
-                        }
-                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Behavior › Open links, or Copy
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Wraps its children onto new lines.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6

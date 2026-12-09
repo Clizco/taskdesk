@@ -9,7 +9,6 @@ import { modKey } from "./keys.ts";
 import { archiveLabel } from "./view.ts";
 import {
   ExplainBtn,
-  LinkChips,
   MediaList,
   PickBox,
   PicksBar,
@@ -28,6 +27,7 @@ import { openApproval } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
+import { cardLinks, LinkButtons, textHasButton } from "./LinkButtons.tsx";
 import { canDo, onlyText, type OwnerAction } from "./team.ts";
 import { remindAtOf, whenText } from "./when.ts";
 
@@ -94,10 +94,10 @@ function useDockKey(on: boolean, f: (n: number) => void) {
 }
 
 /** A longer text of a card (the question's context, the Done summary): always whole, no "more". */
-function CardText({ text, className }: { text: string; className?: string }) {
+function CardText({ text, className, links }: { text: string; className?: string; links?: "primary" | "plain" }) {
   return (
     <div className={`dock-text${className ? ` ${className}` : ""}`}>
-      <Md text={text} />
+      <Md text={text} links={links} />
     </div>
   );
 }
@@ -135,6 +135,12 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   }, [text, on, ask.id, onWrite]);
   const recommendedTag = !approval && opts.length > 1 && !/recommend/i.test(opts[0].o.label + (opts[0].o.description ?? ""));
   const an = ask.commands.length + 1;
+  // Links: a line of the text that is only a link is a button there; the first one of the card is dark, unless the
+  // card is a passkey approval (its passkey button is the action). The `links` field's ones follow under the text.
+  const lead = !approval;
+  const shownQ = paged ? undefined : ask.question;
+  const qHas = textHasButton(shownQ);
+  const restLinks = cardLinks(ask.links, shownQ, ask.context);
   return (
     <div className={`dock-card ask${approval ? " approval" : ""}`}>
       {/* No "Needs you" head: the question is the head (the list already says it waits). A passkey card keeps its lock. */}
@@ -149,8 +155,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         </div>
       )}
       <div className="dock-body">
-        {!paged && <Md text={ask.question} className="dock-q" />}
-        {ask.context && <CardText text={ask.context} className="dock-ctx" />}
+        {!paged && <Md text={ask.question} className="dock-q" links={lead && qHas ? "primary" : "plain"} />}
+        {ask.context && <CardText text={ask.context} className="dock-ctx" links={lead && !qHas ? "primary" : "plain"} />}
+        <LinkButtons links={restLinks} primary={lead && !textHasButton(shownQ, ask.context)} />
         {ask.commands.length > 0 && (
           <div className="dock-cmds">
             {ask.commands.map((c, ci) => {
@@ -258,7 +265,6 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
           </div>
         )}
         {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
-        <LinkChips links={ask.links} />
         {text && (
           <button type="button" className="dock-write" onClick={p.onWrite}>
             <kbd>↵</kbd> Write your answer
@@ -640,7 +646,8 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   return (
     <div className="dock-card done">
       <div className="dock-body">
-        <CardText text={done.summary} className="dock-summary" />
+        <CardText text={done.summary} className="dock-summary" links="primary" />
+        <LinkButtons links={cardLinks(done.links, done.summary)} primary={!textHasButton(done.summary)} />
         <MediaList paths={mediaOf(done)} />
         <ArtifactCards items={artifactsIn(done.links, done.summary)} />
         {todos.length > 0 && (
@@ -678,7 +685,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             {s.keys.length > 1 && <PicksBar count={picks.picked.length} keys onSend={picks.send} onClear={picks.clear} what="next steps" />}
           </div>
         )}
-        {/* One foot row: Archive, the agent's reminders and the links. No divider, no hint line (the to-dos note is in the tip). */}
+        {/* One foot row: Archive and the agent's reminders (the links are buttons under the text). No divider, no hint line (the to-dos note is in the tip). */}
         <div className="dock-foot">
           <button
             type="button"
@@ -691,7 +698,6 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
           </button>
           {s.remind.length > 0 && <RemindChips task={task} items={s.remind.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />}
-          <LinkChips links={done.links} />
         </div>
       </div>
     </div>

@@ -1,0 +1,31 @@
+{
+  "cases": [
+    { "name": "an address alone", "src": "https://github.com/example/repo/pull/12", "url": "https://github.com/example/repo/pull/12", "label": "github.com/example/repo/pull/12" },
+    { "name": "an address in angle brackets", "src": "<https://example.com/>", "url": "https://example.com/", "label": "example.com" },
+    { "name": "a markdown link", "src": "[Open the pull request](https://github.com/example/repo/pull/12)", "url": "https://github.com/example/repo/pull/12", "label": "Open the pull request" },
+    { "name": "a bold markdown link", "src": "**[Sign in to Stripe](https://dashboard.stripe.com/login)**", "url": "https://dashboard.stripe.com/login", "label": "Sign in to Stripe" },
+    { "name": "bold inside the label", "src": "[**Review it**](https://example.com/review)", "url": "https://example.com/review", "label": "Review it" },
+    { "name": "a short label before the address", "src": "Sign in: https://example.com/login", "url": "https://example.com/login", "label": "Sign in" },
+    { "name": "a label before an address in brackets", "src": "Dashboard: <http://localhost:5173/admin>", "url": "http://localhost:5173/admin", "label": "Dashboard" },
+    { "name": "spaces around", "src": "   https://example.com/a  ", "url": "https://example.com/a", "label": "example.com/a" },
+    { "name": "a link in a sentence", "src": "The PR is [here](https://example.com/pr/1), take a look.", "url": null },
+    { "name": "an address in a sentence", "src": "Open https://example.com and sign in", "url": null },
+    { "name": "text after the address", "src": "https://example.com (the admin)", "url": null },
+    { "name": "a list item", "src": "- [Open it](https://example.com)", "url": null },
+    { "name": "a numbered item", "src": "1. https://example.com", "url": null },
+    { "name": "a quote", "src": "> https://example.com", "url": null },
+    { "name": "a heading", "src": "## [Docs](https://example.com/docs)", "url": null },
+    { "name": "indented code", "src": "    https://example.com", "url": null },
+    { "name": "not a web address", "src": "[Mail us](mailto:hi@example.com)", "url": null },
+    { "name": "an address in code", "src": "`https://example.com`", "url": null },
+    { "name": "one bracket only", "src": "<https://example.com", "url": null },
+    { "name": "a long label is a sentence", "src": "This is a much longer sentence that goes on and on and does not stop soon: https://example.com", "url": null },
+    { "name": "two links", "src": "[A](https://a.example.com) [B](https://b.example.com)", "url": null },
+    { "name": "two lines", "src": "https://a.example.com\nhttps://b.example.com", "url": null },
+    { "name": "empty", "src": "   ", "url": null }
+  ],
+  "lines": [
+    { "name": "lines outside code, in order", "md": "Your PR is ready.\n\n[Open the PR](https://example.com/pr/1)\n\n```\nhttps://example.com/in-code\n```\nAlso: https://example.com/also", "urls": ["https://example.com/pr/1", "https://example.com/also"] },
+    { "name": "none in a sentence", "md": "See https://example.com for more.", "urls": [] }
+  ]
+}

@@ -3,6 +3,8 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
+import { linkLine } from './linkline.ts';
+import { isArtifact } from './Artifact.tsx';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -57,6 +59,14 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
     if (cmd) onRun(cmd);
     return;
   }
+  const linkCopy = target.closest('.card-link-copy');
+  if (linkCopy) {
+    void copyText(linkCopy.getAttribute('data-url') ?? '').then((ok) => {
+      if (ok) flash(linkCopy, 'Copy link');
+      else linkCopy.setAttribute('data-tip', 'Copy did not work here: right-click the button › Copy link address');
+    });
+    return;
+  }
   const btn = target.closest('.code-copy');
   if (btn) {
     // A code block's button sits in its <pre>; a copy line's button sits in its .copy-line (no <pre> there).
@@ -97,8 +107,122 @@ function toCopyLine(el: Element) {
   el.replaceChildren(box);
 }
 
+/** Copies text; where the clipboard API is blocked (an insecure page, a denied permission) the old way. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.className = 'offscreen-copy';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
+const EXTERNAL_SVG =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'; // design-lint: allow md.tsx builds its buttons as DOM after sanitizing, so it cannot use the React icon (as COPY_SVG)
+
+/** The markdown source of one line of a paragraph (its nodes between two <br>), or null when it holds more than text and links. */
+function lineSource(nodes: Node[]): string | null {
+  let src = '';
+  const link = (a: Element) => {
+    const href = a.getAttribute('href') ?? '';
+    const text = a.textContent ?? '';
+    return text === href ? href : `[${text}](${href})`;
+  };
+  for (const n of nodes) {
+    if (n.nodeType === Node.TEXT_NODE) src += n.textContent ?? '';
+    else if (n instanceof Element && n.tagName === 'A') src += link(n);
+    else if (n instanceof Element && (n.tagName === 'STRONG' || n.tagName === 'B') && n.childNodes.length === 1 && n.firstElementChild?.tagName === 'A') src += `**${link(n.firstElementChild)}**`;
+    else return null;
+  }
+  return src;
+}
+
+/** One link button (a big one, the card's next action) and its Copy link button, as DOM (no HTML from the text). */
+function linkButton(url: string, label: string): HTMLElement {
+  const box = document.createElement('span');
+  box.className = 'card-link-line';
+  const a = document.createElement('a');
+  a.className = 'btn card-link';
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noreferrer';
+  a.setAttribute('data-tip', `${url} · L: all links`);
+  const text = document.createElement('span');
+  text.className = 'card-link-label';
+  text.textContent = label;
+  a.appendChild(text);
+  a.insertAdjacentHTML('beforeend', EXTERNAL_SVG);
+  box.appendChild(a);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'icon-btn card-link-copy';
+  copy.setAttribute('data-url', url);
+  copy.setAttribute('data-tip', 'Copy link');
+  copy.setAttribute('aria-label', `Copy link: ${url}`);
+  copy.innerHTML = COPY_SVG;
+  box.appendChild(copy);
+  return box;
+}
+
+/**
+ * Link lines (linkline.ts): a line of a paragraph that is only a link becomes a big button there; the other lines of
+ * the paragraph stay text around it. Lists, quotes and claude.ai artifacts (they have their own card) keep plain links.
+ */
+function toLinkButtons(p: Element) {
+  if (p.closest('li, blockquote')) return;
+  const lines: Node[][] = [[]];
+  for (const n of Array.from(p.childNodes)) {
+    if (n instanceof Element && n.tagName === 'BR') lines.push([]);
+    else lines[lines.length - 1].push(n);
+  }
+  const found = lines.map((nodes) => {
+    const src = lineSource(nodes);
+    const l = src === null ? null : linkLine(src);
+    return l && !isArtifact(l.url) ? l : null;
+  });
+  if (!found.some(Boolean)) return;
+  const out = document.createDocumentFragment();
+  let text: HTMLParagraphElement | null = null;
+  let row: HTMLDivElement | null = null;
+  lines.forEach((nodes, i) => {
+    const l = found[i];
+    if (l) {
+      text = null;
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'card-links';
+        out.appendChild(row);
+      }
+      row.appendChild(linkButton(l.url, l.label));
+      return;
+    }
+    row = null;
+    if (!nodes.some((n) => (n.textContent ?? '').trim() || n instanceof Element)) return;
+    if (!text) {
+      text = document.createElement('p');
+      out.appendChild(text);
+    } else text.appendChild(document.createElement('br'));
+    for (const n of nodes) text.appendChild(n);
+  });
+  p.replaceWith(out);
+}
+
 /** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
-export function Md({ text, className, onRun }: { text: string; className?: string; onRun?: (command: string) => void }) {
+/** `links`: a card's text, whose link lines become buttons ("primary": its first button is the card's next action, dark). */
+export function Md({ text, className, onRun, links }: { text: string; className?: string; onRun?: (command: string) => void; links?: 'primary' | 'plain' }) {
   const runs = !!onRun;
   const html = useMemo(
     () => {
@@ -112,12 +236,16 @@ export function Md({ text, className, onRun }: { text: string; className?: strin
         if (shell) pre.classList.add('shell');
       }
       for (const el of frag.querySelectorAll('p, li')) toCopyLine(el);
+      if (links) {
+        for (const p of frag.querySelectorAll('p')) toLinkButtons(p);
+        if (links === 'primary') frag.querySelector('.card-link')?.classList.add('primary');
+      }
       for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a') && !code.closest('.copy-line')) code.setAttribute('data-tip', 'Click to copy');
       const box = document.createElement('div');
       box.appendChild(frag);
       return box.innerHTML;
     },
-    [text, runs],
+    [text, runs, links],
   );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized above
   return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;

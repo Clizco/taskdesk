@@ -102,8 +102,8 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 - **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
-- Commands, the server-browser button, links and media stay on the card, compact. Commands run from both clients
-  (`card-command`); secret commands only on the web (they need the terminal).
+- Commands, the server-browser button and media stay on the card, compact. Commands run from both clients
+  (`card-command`); secret commands only on the web (they need the terminal). Links: see "Links on cards" below.
 - **Several questions** (`more` on ask_user, web/multiask.ts; web for now): one page per question with "‹ 1 of 3 ›"
   in a grey head, radio buttons (or tick boxes with `multi`), Other with a text field, Skip, and Next / Submit (⌘↵).
   Number keys pick on the shown page. Nothing goes out before Submit; then one message lists each question with its
@@ -111,6 +111,25 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 - **Next-step box** (`offer` on ask_user; web for now): one optional follow-up as a small box like Claude's: the
   recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
   which Taskdesk adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
+
+### Links on cards
+
+A link the person should open as the next action (a sign-in page, a PR, a dashboard) sits where the text mentions it,
+not small at the bottom of the card.
+
+- **In the text** (the way agents are told to do it, `agentAppend` and the ask_user / report_done tool texts): a line of
+  the question, context or summary that is only a link (an address, `<address>`, `[label](address)`, also in bold, or
+  `Short label: address`) is a big button right there (`web/linkline.ts`, the cases in `web/linkline.cases.json`, which
+  the web, the iPhone and Android all run). The first button of an open card is dark (`.btn.primary`, the next action),
+  later ones plain. A link inside a sentence, in a list, a quote or a heading stays a normal link; a claude.ai artifact
+  keeps its own card. A passkey card's buttons are all plain (its passkey button is the action); past cards' are plain.
+- **The `links` field** (older cards, agents that do not put links into the text): the same buttons in a row right under
+  the text, above the commands, options and next steps (`LinkButtons` in `web/LinkButtons.tsx`, `cardLinks`); the
+  first dark when the text has no button. A link the text already shows as a button is not shown twice.
+- **Copy link** next to every button (web: an icon button; iPhone: long-press › Copy link; Android: long-press copies),
+  for when the page will not open on this device (a blocked page in the desktop app, no browser).
+- A click opens the link the way every link opens: the preview next to the chat, the server browser or this device's
+  browser (web: App's link handler; phones: Settings › Behavior › Open links).
 
 ### Approval cards (passkey)
 
@@ -139,8 +158,8 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 - To-dos as a checklist (tick = `todo`). They never block anything.
 - The next steps as one list, like the classic cards: each a full-width row with its description (a step that starts
   a new task has the tag "New task"), the first one dark (the recommendation), a "?" next to each; with two or more, boxes to tick several
-  and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders and links.
-- Remind steps: bell chips. Links: chips.
+  and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders.
+- Remind steps: bell chips. Links: buttons in and under the summary ("Links on cards" below).
 - A done card comes only when the work is shipped (Archive is on it): a question answered, a decision to build
   nothing, or the change merged and live. `report_done` refuses while a GitHub PR it names is still open
   (`server/prcheck.ts`, the person's own `gh`; an unknown state never blocks) and tells the agent to merge it, or to ask

@@ -275,11 +275,6 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .step-kind svg { width: 11px; height: 11px; }
 /* The agent's own remind buttons on cards carry a bell + time tag. */
 .step-kind.kind-remind { color: var(--ink); }
-.links { display: flex; flex-wrap: wrap; gap: 6px; }
-.linkchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; font-size: var(--fs-sm); }
-.linkchip:hover { background: var(--surface-strong); }
-.linkchip svg { color: var(--ink-muted); }
-.linkchip .lc-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
 .links-dialog .lc-ends { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; height: 24px; }
 .links-dialog .lc-end { display: inline-grid; place-items: center; width: 24px; height: 22px; border-radius: 11px; color: var(--ink-muted); cursor: pointer; }
 .links-dialog .lc-end:hover { background: var(--surface-strong); color: var(--ink); }

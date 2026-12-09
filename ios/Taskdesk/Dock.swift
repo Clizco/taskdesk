@@ -120,11 +120,22 @@ struct DockAskCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { "Needs \($0)'s passkey" } ?? "Needs your passkey") : "Needs \(owner ?? "you")", strong: true)
-            Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            if let c = event.context, !c.isEmpty {
-                Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
+            // Links (docs/cards.md "Links on cards"): a line that is only a link is a button there, the card's first one
+            // dark (not on a passkey card: its passkey button is the action); the `links` field's ones follow in a row.
+            let lead = event.approval == nil
+            let q = event.question ?? ""
+            let qLinks = !LinkLine.all(in: q).isEmpty
+            if qLinks {
+                Markdown(text: q, links: lead ? .primary : .plain).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+            } else {
+                Text(Markdown.inline(q)).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
+            if let c = event.context, !c.isEmpty {
+                Markdown(text: c, links: lead && !qLinks ? .primary : .plain).font(.subheadline).foregroundStyle(Palette.inkMuted)
+            }
+            LinkButtonRow(links: LinkButtonRow.rest(event.plainLinks, texts: [q, event.context]),
+                          primary: lead && !qLinks && LinkLine.all(in: event.context ?? "").isEmpty)
             MediaList(paths: event.mediaPaths)
             if let page = event.browser, !page.isEmpty { LiveBrowserButton(url: page) }
             if let a = event.approval { ApprovalButton(approval: a, open: event.answered != true && event.closed == nil) }
@@ -179,7 +190,6 @@ struct DockAskCard: View {
                     ForEach(Array(cmds.enumerated()), id: \.offset) { i, c in commandRow(i, c) }
                 }
             }
-            LinkChips(links: event.plainLinks)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
@@ -244,7 +254,9 @@ struct DockDoneCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardHead(icon: "checkmark", title: "Done", strong: false)
-            Markdown(text: event.summary ?? "").font(.callout).foregroundStyle(Palette.ink)
+            Markdown(text: event.summary ?? "", links: .primary).font(.callout).foregroundStyle(Palette.ink)
+            LinkButtonRow(links: LinkButtonRow.rest(event.plainLinks, texts: [event.summary]),
+                          primary: LinkLine.all(in: event.summary ?? "").isEmpty)
             MediaList(paths: event.mediaPaths)
             if !todos.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -319,7 +331,6 @@ struct DockDoneCard: View {
                 }
             }
             BellChips(items: reminds, tap: remind)
-            LinkChips(links: event.plainLinks)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()

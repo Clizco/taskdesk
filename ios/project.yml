@@ -199,6 +199,8 @@ targets:
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
         buildPhase: resources
+      - path: ../web/linkline.cases.json  # link lines on cards, the same cases as web/linkline.test.ts
+        buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
         buildPhase: resources
       - path: ../web/care.cases.json  # Settings › Care's words, the same cases as web/care.test.ts

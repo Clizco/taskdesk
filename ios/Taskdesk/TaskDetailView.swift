@@ -1796,13 +1796,14 @@ struct AskCard: View {
                     .buttonStyle(.plain).accessibilityLabel("Fold the card")
                 }
             }
-            Markdown(text: event.question ?? "").font(.body.weight(.medium))
+            Markdown(text: event.question ?? "", links: .plain).font(.body.weight(.medium))
             if let why = event.closed, !why.isEmpty {
                 Text(why).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             if let c = event.context, !c.isEmpty {
-                Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
+                Markdown(text: c, links: .plain).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
+            LinkButtonRow(links: LinkButtonRow.rest(event.plainLinks, texts: [event.question, event.context]))
             // The options as they were, the picked one ticked; the note or "answered below" after them.
             let opts = (event.options ?? []).enumerated().filter { !$0.element.isRemind }
             if !opts.isEmpty {
@@ -1831,7 +1832,6 @@ struct AskCard: View {
             }
             // Video, links and commands stay after the answer, as on the Mac; only the answer buttons go.
             MediaList(paths: event.mediaPaths)
-            LinkChips(links: event.plainLinks)
             if let cmds = event.commands, !cmds.isEmpty { CommandList(commands: cmds) }
         }
         .modifier(CardChrome())
@@ -1867,9 +1867,9 @@ struct DoneCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardHead(icon: "checkmark", title: "Done", strong: false)
-            Markdown(text: event.summary ?? "").font(.callout)
+            Markdown(text: event.summary ?? "", links: .plain).font(.callout)
+            LinkButtonRow(links: LinkButtonRow.rest(event.plainLinks, texts: [event.summary]))
             MediaList(paths: event.mediaPaths)
-            LinkChips(links: event.plainLinks)
             if !todos.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(openTodos > 0 ? "Your to-dos · \(openTodos) open" : "Your to-dos · all done")

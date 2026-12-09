@@ -41,3 +41,31 @@ class CopyLineTest {
         assertEquals(null, Md.copyLineOf("Run `npm test`"))
     }
 }
+
+/** Every case of web/linkline.cases.json (made for web/linkline.ts; web/linkline.test.ts and the iPhone run them too). */
+class LinkLineTest {
+    private fun load() = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("linkline.cases.json")!!.readText()).jsonObject
+
+    @Test
+    fun everyCase() {
+        val cases = load()["cases"]!!.jsonArray
+        org.junit.Assert.assertTrue(cases.size > 10)
+        for (c in cases) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val url = o["url"]?.jsonPrimitive?.contentOrNull
+            val got = Md.linkLine(o["src"]!!.jsonPrimitive.content)
+            if (url == null) org.junit.Assert.assertNull(name, got)
+            else assertEquals(name, dev.taskdesk.mobile.ui.LinkLine(url, o["label"]!!.jsonPrimitive.content), got)
+        }
+    }
+
+    @Test
+    fun everyLinesCase() {
+        for (c in load()["lines"]!!.jsonArray) {
+            val o = c.jsonObject
+            val want = o["urls"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(o["name"]!!.jsonPrimitive.content, want, Md.linkLines(o["md"]!!.jsonPrimitive.content).map { it.url })
+        }
+    }
+}

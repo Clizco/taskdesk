@@ -5,6 +5,11 @@ import UIKit
 /// tables, quotes, rules, code blocks; inline bold, italic, code, links.
 struct Markdown: View {
     let text: String
+    /// A card's text (docs/cards.md "Links on cards"): a line that is only a link becomes a big button there
+    /// (`LinkLine`). `.primary`: the first one is the card's next action, dark.
+    var links: LinkButtons = .off
+
+    enum LinkButtons { case off, plain, primary }
 
     indirect enum Block {
         case heading(String)
@@ -23,7 +28,8 @@ struct Markdown: View {
     }
 
     var body: some View {
-        BlocksView(blocks: Self.parse(text))
+        BlocksView(blocks: Self.parse(text), links: links != .off,
+                   primaryURL: links == .primary ? LinkLine.all(in: text).first?.url : nil)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -161,12 +167,28 @@ struct Markdown: View {
 
 private struct BlocksView: View {
     let blocks: [Markdown.Block]
+    /// Link lines of top-level paragraphs as buttons (not in quotes or lists, as on the web).
+    var links = false
+    var primaryURL: String? = nil
     /// Off where the message has a long-press menu of its own (Reply, Copy): TaskDetailView's EventView.
     @Environment(\.textSelectable) private var selectable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in block(b) }
+        }
+    }
+
+    /// A paragraph with link lines: its other lines stay text, each link line is a button (web/md.tsx `toLinkButtons`).
+    @ViewBuilder private func paragraphWithButtons(_ t: String) -> some View {
+        let parts = LinkLine.split(t)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case let .text(s): Text(Markdown.inline(s)).lineSpacing(3).selectableUnless(!selectable)
+                case let .link(l): LinkButtonView(label: l.label, url: l.url, primary: l.url == primaryURL)
+                }
+            }
         }
     }
 
@@ -177,6 +199,8 @@ private struct BlocksView: View {
         case let .paragraph(t):
             if let line = CopyLine.of(t) {
                 CopyLineView(line: line)
+            } else if links, t.split(separator: "\n", omittingEmptySubsequences: false).contains(where: { LinkLine.of(String($0)) != nil }) {
+                paragraphWithButtons(t)
             } else {
                 Text(Markdown.inline(t)).lineSpacing(3).selectableUnless(!selectable)
             }
@@ -227,6 +251,145 @@ struct CopyLine: Equatable {
         guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let note = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
         return CopyLine(code: code, note: note)
+    }
+}
+
+/// Link lines: a line of a card's text that is only a link (an address, `<address>`, `[label](address)`, also in bold,
+/// or `Short label: address`) is a link to open as the next action, shown as a big button. The same rule as
+/// web/linkline.ts; both run the cases of web/linkline.cases.json.
+struct LinkLine: Equatable {
+    var url: String
+    var label: String
+
+    enum Part { case text(String), link(LinkLine) }
+
+    private static let addr = "https?://[^\\s<>]{1,2000}"
+    private static let marker = try! NSRegularExpression(pattern: "^(?:[-*+•>]|#{1,6}|\\d{1,3}[.)])\\s")
+    private static let bold = try! NSRegularExpression(pattern: "^(\\*\\*|__)(.+)\\1$")
+    private static let mdLink = try! NSRegularExpression(pattern: "^\\[([^\\[\\]\\n]{1,120})\\]\\((https?://[^\\s()<>]{1,2000})\\)$")
+    private static let bare = try! NSRegularExpression(pattern: "^(?:<(\(addr))>|(\(addr)))$")
+    private static let labeled = try! NSRegularExpression(pattern: "^([\\p{L}\\p{N}][^\\[\\]()<>`:\\n]{0,59}):[ \\t]+(?:<(\(addr))>|(\(addr)))$")
+
+    /// What a button shows for an address without a label: no scheme, no trailing slash.
+    static func shown(_ url: String) -> String {
+        var s = url.replacingOccurrences(of: "^https?://", with: "", options: .regularExpression)
+        if s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    private static func group(_ m: NSTextCheckingResult, _ i: Int, in ns: NSString) -> String? {
+        let r = m.range(at: i)
+        return r.location == NSNotFound ? nil : ns.substring(with: r)
+    }
+
+    private static func match(_ re: NSRegularExpression, _ s: String) -> NSTextCheckingResult? {
+        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length))
+    }
+
+    static func of(_ src: String) -> LinkLine? {
+        if src.hasPrefix("    ") || src.hasPrefix("\t") { return nil }
+        var s = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty || s.contains("\n") || match(marker, s) != nil { return nil }
+        if let m = match(bold, s), let inner = group(m, 2, in: s as NSString) { s = inner.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let ns = s as NSString
+        if let m = match(mdLink, s), let label = group(m, 1, in: ns), let url = group(m, 2, in: ns) {
+            let l = label.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+                .replacingOccurrences(of: "`", with: "").trimmingCharacters(in: .whitespaces)
+            return LinkLine(url: url, label: l.isEmpty ? shown(url) : l)
+        }
+        if let m = match(bare, s), let url = group(m, 1, in: ns) ?? group(m, 2, in: ns) {
+            return LinkLine(url: url, label: shown(url))
+        }
+        if let m = match(labeled, s), let label = group(m, 1, in: ns), label.range(of: "https?:", options: [.regularExpression, .caseInsensitive]) == nil,
+           let url = group(m, 2, in: ns) ?? group(m, 3, in: ns) {
+            return LinkLine(url: url, label: label.trimmingCharacters(in: .whitespaces))
+        }
+        return nil
+    }
+
+    /// Every link line of a markdown text, in order (outside fenced code).
+    static func all(in md: String) -> [LinkLine] {
+        var out: [LinkLine] = []
+        var fence = ""
+        for raw in md.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            if !fence.isEmpty {
+                if t.hasPrefix(fence) { fence = "" }
+                continue
+            }
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { fence = String(t.prefix(3)); continue }
+            if let l = of(raw) { out.append(l) }
+        }
+        return out
+    }
+
+    /// A paragraph cut into its text runs and its link lines, in order.
+    static func split(_ paragraph: String) -> [Part] {
+        var out: [Part] = []
+        var run: [String] = []
+        func flush() {
+            let t = run.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { out.append(.text(t)) }
+            run = []
+        }
+        for line in paragraph.components(separatedBy: "\n") {
+            if let l = of(line) { flush(); out.append(.link(l)) } else { run.append(line) }
+        }
+        flush()
+        return out
+    }
+}
+
+/// A link of a card as a big button: dark for the card's next action, else outlined like the other choices. A tap opens
+/// it the set way (Settings › Behavior › Open links); long-press: the other way, or Copy link (when it will not open here).
+struct LinkButtonView: View {
+    let label: String
+    let url: String
+    var primary = false
+
+    var body: some View {
+        if let u = URL(string: url) {
+            Link(destination: u) {
+                HStack(spacing: 6) {
+                    Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).opacity(0.7)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 38)
+                .background(primary ? Palette.ink : Palette.surfaceHover, in: Capsule())
+                .overlay(Capsule().strokeBorder(primary ? .clear : Palette.line, lineWidth: 1))
+                .foregroundStyle(primary ? Palette.onInk : Palette.ink)
+            }
+            .contextMenu { LinkMenu(url: u) }
+            .accessibilityHint("Opens \(url). Touch and hold for Copy link.")
+        }
+    }
+}
+
+/// The `links` field of a card (older cards, agents that do not put links in the text): the same buttons in a row under
+/// the text, the first dark when `primary` (the text has no button of its own).
+struct LinkButtonRow: View {
+    let links: [LinkItem]
+    var primary = false
+
+    var body: some View {
+        if !links.isEmpty {
+            FlowLayout(spacing: 8) {
+                ForEach(Array(links.enumerated()), id: \.offset) { i, l in
+                    LinkButtonView(label: l.label.isEmpty ? LinkLine.shown(l.url) : l.label, url: l.url, primary: primary && i == 0)
+                }
+            }
+        }
+    }
+
+    /// A card's `links` that need a button: none its text already shows as one (web/LinkButtons.tsx `cardLinks`).
+    static func rest(_ links: [LinkItem], texts: [String?]) -> [LinkItem] {
+        let inText = Set(texts.flatMap { LinkLine.all(in: $0 ?? "").map(\.url) })
+        var seen = Set<String>()
+        return links.filter { l in
+            guard !inText.contains(l.url), !seen.contains(l.url) else { return false }
+            seen.insert(l.url)
+            return true
+        }
     }
 }
 

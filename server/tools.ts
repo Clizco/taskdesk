@@ -265,8 +265,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'ask_user',
       `Stop and ask ${n} for something only they can give (a decision, an approval on their device, 2FA, a payment, an action, a key or login you cannot get yourself). Before you ask for a key, token or value, check saved logins (login_list: sign in with login_fill and make it), the key store (\`taskdesk secret list --all\`), connectors, memory and files. Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
       {
-        question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy: its own line or list item as `inline code` (a Copy button shows next to it).'),
-        context: z.string().optional().describe(`1-3 sentences of background so ${n} can answer without reading the whole chat. Markdown allowed.`),
+        question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy: its own line or list item as `inline code` (a Copy button shows next to it). A link to open as the next action (a sign-in page, a PR, a dashboard): put it where you mention it, on its own line (`[Open the PR](https://…)` or `Sign in: https://…`); it shows as a big button there, the first one dark.'),
+        context: z.string().optional().describe(`1-3 sentences of background so ${n} can answer without reading the whole chat. Markdown allowed. A link to open as the next action (a sign-in page, a PR, a dashboard): put it where you mention it, on its own line (\`[Open the PR](https://…)\` or \`Sign in: https://…\`); it shows as a big button there, the first one dark.`),
         options: z
           .array(
             z.object({
@@ -303,7 +303,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
           .describe(`Ask for a written answer: the card shows a text field as its main action (options, if any, show below it as suggestions). Use it for open questions: paste something, a name, a value, an explanation, or when you have no good options to offer. A card without options and commands always gets the field.`),
-        links: z.array(linkSchema).optional().describe(`Pages ${n} needs: localhost/staging/production, PR, docs, dashboards. ${PREVIEW_LINKS(n)}`),
+        links: z.array(linkSchema).optional().describe(`Extra pages ${n} may need that the text does not mention (they show as buttons under the text); a link you mention goes into the text itself, on its own line for the next action. ${PREVIEW_LINKS(n)}`),
         commands: z
           .array(
             z.object({
@@ -405,8 +405,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'report_done',
       `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived. In a workflow task (one with a schedule) a report without next_steps and open_todos goes straight back to Workflows and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
-        summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown.'),
-        links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
+        summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown. A link to open as the next action (a sign-in page, a PR, a dashboard): put it where you mention it, on its own line (`[Open the PR](https://…)` or `Sign in: https://…`); it shows as a big button there, the first one dark.'),
+        links: z.array(linkSchema).optional().describe(`Extra PRs, pages or deploys the summary does not mention (they show as buttons under it); a link you mention goes into the summary itself, on its own line for the one to open. ${PREVIEW_LINKS(n)}`),
         media: mediaSchema,
         next_steps: z
           .array(
