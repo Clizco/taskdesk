@@ -41,6 +41,8 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { keyAuth } from './agentkeys.ts';
+import { startConfigApply } from './configapply.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import * as tasks from './routes/tasks.ts';
@@ -204,6 +206,19 @@ const onRequest: http.RequestListener = (req, res) => {
   }
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
+  // An outside agent's key (agentkeys.ts, docs/outside-agents.md): the key decides, whatever the caller. It acts as its
+  // person's agent on every listener (the TCP port, tailscale serve's socket, the Taskdesk network); a wrong key is 401
+  // and never falls back to the caller's own identity. Only the Host check: a browser never sends this header by itself
+  // (another site would need CORS), so the x-taskdesk header is not needed.
+  if (url.pathname.startsWith('/api/')) {
+    const keyed = keyAuth(req);
+    if (keyed) {
+      if ('status' in keyed) return void json(res, keyed.status, { error: keyed.error });
+      if (!allowedHost(req)) return void json(res, 403, { error: 'Forbidden: unknown host name.' });
+      api(keyed.ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+      return;
+    }
+  }
   const ctx = ctxOf(req, { allowLocal: url.pathname.startsWith('/oauth/cb/') });
   // A connector sign-in finished in the server browser on a node without an owner (tagged): no login to name, so
   // only the started sign-in's state can make it a person's (routes/connectors.ts oauthCallback, takeSignin).
@@ -463,6 +478,8 @@ server.listen(PORT, '127.0.0.1', () => {
     if (n) console.log(`Ended ${n} process(es) an earlier 1Password call left behind.`);
   }
   startStreams();
+  // The server's taskdesk.json (configapply.ts, docs/outside-agents.md): applied as the person, at start and when it changes.
+  startConfigApply();
   // Sessions that resume now wait for the server browser (browserReady in runner.ts), so they keep their browser tools.
   if (isServer() && !DEMO) planBrowsers();
   recover();

@@ -36,6 +36,8 @@
 # Always on (CPU_PRIORITY=0 skips it): scripts/server/cpu.sh, CPU and disk weights so the app stays quick while agents
 # build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
+# taskdesk.json: /etc/taskdesk/taskdesk.json (root-only, put there by bootstrap.sh --config or scripts/server/config.sh
+# stage) goes to the service, which applies its settings as the person (docs/outside-agents.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -607,6 +609,8 @@ if systemd_up; then
       warn "scripts/server/pages.sh failed: published pages may be down (run it by hand to see why)"
     fi
   fi
+  # taskdesk.json (bootstrap.sh --config, TASKDESK_CONFIG): the service applies it as the person at start and on change.
+  "$ROOT/scripts/server/config.sh" deploy "$DATA" "$USER_NAME"
   systemctl enable taskdesk >/dev/null 2>&1
   # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
   # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
@@ -633,6 +637,7 @@ if systemd_up; then
   done
   answers && ok "taskdesk.service runs on http://127.0.0.1:$PORT" \
     || warn "taskdesk.service did not answer yet: journalctl -u taskdesk -n 50"
+  [ -f "$DATA/taskdesk.json" ] && "$ROOT/scripts/server/config.sh" report "$DATA" 30
   [ -n "$DEPLOY_HEAD" ] && echo "$DEPLOY_HEAD" >"$DEPLOYED_FILE"
 else
   warn "No systemd here: unit installed to $UNIT but not started. Start by hand (as $USER_NAME):"

@@ -372,6 +372,20 @@ export const REGISTER: Setting[] = [
     id: 'passwords.showInClear', title: 'Show a password in the clear', description: 'Shows a saved password or code as text.', type: action, scope: 'person', section: 'passwords', label: 'Your vaults', only: ['server'],
     level: 'never', why: 'Agents sign in with login_fill and never see a password; only you reveal one.', where: 'Settings › Passwords, on the login itself',
   },
+  // Agent access (agentkeys.ts, docs/outside-agents.md)
+  {
+    id: 'agentAccess.newKey', title: 'Make an agent key', description: 'A key that lets an outside agent (Claude Code or Codex on your computer, an agent that sets up your server) act for you with the same rights as a task\'s agent.', type: action, scope: 'person', section: 'agents', label: 'Agent keys',
+    level: 'never', why: 'A key lets an outside agent act for you: only you make one, never an agent, not even with an approval.', where: 'Settings › Agent access › New key (or `taskdesk agent-key new <name>` in your own terminal)',
+  },
+  {
+    id: 'agentAccess.revoke', title: 'Revoke an agent key', description: 'Revokes one agent key by its id (settings_get agentAccess.keys lists them): it stops working at once.', type: str(40), scope: 'person', level: 'free', section: 'agents', label: 'Agent keys',
+    write: (v) => ({ method: 'POST', path: `/api/agent-keys/${enc(String(v))}/revoke` }),
+  },
+  {
+    id: 'agentAccess.keys', title: 'Agent keys', description: 'The outside agents\' keys: id, name, when made and last used (never a key).', type: { kind: 'list' }, scope: 'person', section: 'agents', label: 'Agent keys',
+    level: 'never', why: 'The list is read only: a new key only by you (agentAccess.newKey), a revoke through agentAccess.revoke.', where: 'Settings › Agent access',
+    read: () => ({ path: '/api/agent-keys', pick: (b) => b?.keys ?? [] }),
+  },
   // Only on a device (the browser's local storage or the phone app's own settings): nothing on the server to read or set.
   ...([
     ['device.autoNext', 'Open the next task after Archive or a reminder', 'behavior'],

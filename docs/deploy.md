@@ -156,6 +156,13 @@ needed; the certificate comes from Let's Encrypt). With a domain of yours, point
 `TASKDESK_MESH_HOST=taskdesk.example.com` to the user data's env lines (or to the one-liner:
 `… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`).
 
+## Settings from the start (taskdesk.json)
+
+An agent that sets up the server for you (or you) can hand the install a `taskdesk.json` with the settings: `… | sudo
+bash -s -- --config taskdesk.json`, or `TASKDESK_CONFIG=<path, JSON or base64>` in the user data's env lines. Keys go
+in by name only (`TASKDESK_SECRET_<NAME>` next to it), and it can make an agent key for the outside agent, printed once.
+The format, the levels and how it applies: [outside-agents.md](outside-agents.md).
+
 ## With Tailscale instead
 
 If you already use Tailscale, the server can live on your tailnet instead: generate an auth key at

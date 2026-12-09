@@ -1,0 +1,3 @@
+/* Settings › Agent access (web/AgentAccess.tsx): a new key, shown once, and the lines that put it to use. */
+.agent-key, .agent-key-lines { font-family: var(--font-mono); font-size: var(--fs-xs); word-break: break-all; user-select: all; }
+.agent-key-lines { flex: 1 1 100%; margin: 0; padding: var(--space-2) var(--space-3); white-space: pre-wrap; background: var(--surface-hover); border-radius: var(--radius-xs); }

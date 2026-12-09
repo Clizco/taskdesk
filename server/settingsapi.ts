@@ -89,6 +89,14 @@ async function paramsOf(ctx: Ctx, entry: Setting, cache: Cache): Promise<string[
   }
 }
 
+/** The current value of one setting (a secret only as set or not), or undefined when unknown. */
+export async function currentValue(ctx: Ctx, id: string): Promise<{ known: boolean; value: unknown; secret: boolean }> {
+  const found = findSetting(id);
+  if (!found) return { known: false, value: undefined, secret: false };
+  const v = await readValue(ctx, found.entry, found.params);
+  return { known: v !== undefined, value: found.entry.secret ? !!v : v, secret: !!found.entry.secret };
+}
+
 /** settings_get / GET /api/settings/all: the settings matching `query` (an id, an id prefix or words; empty: all), with
  *  their values (a secret only as set or not). A parametric setting lists once per known value (each provider, each
  *  messenger), else as its pattern. */
@@ -132,7 +140,7 @@ function scrub(v: unknown, depth = 0): unknown {
 
 /** settings_set / POST /api/settings/set: change one setting. The person's own change applies; an agent's applies when
  *  free, waits on a card when approve (202), is refused when never (403). */
-export async function setSetting(ctx: Ctx, id: string, value: unknown, why?: string): Promise<Result> {
+export async function setSetting(ctx: Ctx, id: string, value: unknown, why?: string, opts: { config?: boolean } = {}): Promise<Result> {
   const found = findSetting(id);
   if (!found || !shownHere(found.entry, envNow())) return { status: 404, body: { error: `No setting "${id}" here. settings_get lists them (GET /api/settings/all).` } };
   const { entry, params } = found;
@@ -146,6 +154,9 @@ export async function setSetting(ctx: Ctx, id: string, value: unknown, why?: str
   const agent = byAgent(ctx);
   const from = await readValue(ctx, entry, params);
   const level = levelOf(entry, from, value);
+  // The server's taskdesk.json (configapply.ts): the admin's own decision, written as root, so it applies as the person;
+  // what only the person does by hand (never) stays refused, and a secret value never comes from that file.
+  if (opts.config && level === 'never') return { status: 403, body: { refused: true, level, error: `${entry.title}: ${entry.why ?? 'only the person changes this.'}`, ...(entry.where ? { where: entry.where } : {}) } };
   const d = decide(agent, level, entry.scope);
   if (d === 'refuse') return { status: 403, body: { refused: true, level, error: `${entry.title}: ${entry.why ?? 'only the person changes this.'}`, ...(entry.where ? { where: entry.where } : {}) } };
   if (d === 'approve') return requestApproval(ctx, entry, id, params, value, from, why);

@@ -142,3 +142,12 @@ On Linux (or with `TASKDESK_KIT_SECRETS=file`) every `secret` command uses the f
 taskdesk secret where                     # where the keys are
 printf %s "$KEY" | taskdesk secret set NAME --stdin
 ```
+
+## Taskdesk's own API from the kit
+
+`taskdesk api`, `taskdesk settings`, `taskdesk mcp`, `taskdesk agent-key` and `taskdesk config check` (`lib/agentcli.mjs`, `lib/config.mjs`) call the Taskdesk service. These are the only kit commands that do.
+
+- **With an agent key** (`TASKDESK_URL` + `TASKDESK_AGENT_KEY`, or `--server <url>` with the key store's `TASKDESK_AGENT_KEY`), the command acts as that person's agent, from any computer.
+- **Without a key**, it calls the service on this computer (127.0.0.1, `TASKDESK_PORT`).
+
+`taskdesk mcp` forwards MCP lines to the service's `/api/agent/mcp`, so its four tools are the ones `server/tools.ts` defines. `taskdesk config check` checks a server's `taskdesk.json` before the install uses it. The guide is Taskdesk's [docs/outside-agents.md](../../docs/outside-agents.md).

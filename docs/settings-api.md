@@ -79,6 +79,12 @@ settings_set { id: "computer.guard", value: false }                       → re
 - `POST /api/settings/approve {req | task+card, ok}`: your answer to a request, the same as the card's buttons. Only
   you, never an agent.
 
+## Outside agents
+
+An agent outside Taskdesk (Claude Code or Codex on another computer, an agent that sets up a server) gets the same
+levels through an agent key: `taskdesk settings`, `taskdesk api` and `taskdesk mcp` (the same four tools), and a
+server's settings can come from `taskdesk.json` at install. [outside-agents.md](outside-agents.md).
+
 ## Device settings
 
 Some settings live only on one device: the browser's local storage or the phone app's own settings (open the next task

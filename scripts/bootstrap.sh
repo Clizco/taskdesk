@@ -29,8 +29,21 @@
 # everything, set up no network; the first SSH login finishes it), TASKDESK_CLAIM=tdc1_… (a setup without SSH, docs/
 # deploy.md: the install reports its steps, sealed with this token, to the setup relay, and the join code appears on the
 # page the token was made with, the desktop app or https://taskdesk.dev/setup; kept root-only in /etc/taskdesk/claim,
-# never logged; TASKDESK_SETUP_RELAY=off turns the reports off). Everything is logged to /var/log/taskdesk-bootstrap.log.
+# never logged; TASKDESK_SETUP_RELAY=off turns the reports off), TASKDESK_CONFIG (a taskdesk.json: a path, the JSON or
+# base64, e.g. in user data; or `--config <file>`, with curl: `| sudo bash -s -- --config taskdesk.json`; settings applied
+# as you, keys only by name with their values as TASKDESK_SECRET_<NAME>, an agent key printed once at the end;
+# docs/outside-agents.md). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
+
+CONFIG_SRC="${TASKDESK_CONFIG:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config) CONFIG_SRC="${2:?--config needs a file}"; shift 2 ;;
+    --config=*) CONFIG_SRC="${1#--config=}"; shift ;;
+    *) echo "Unknown option: $1 (only --config <taskdesk.json>)" >&2; exit 2 ;;
+  esac
+done
+unset TASKDESK_CONFIG
 
 REPO="${TASKDESK_REPO:-https://github.com/taskdeskdev/taskdesk.git}"
 DIR="${TASKDESK_DEPLOY_DIR:-/opt/taskdesk-deploy}"
@@ -227,6 +240,13 @@ else
   fi
 fi
 
+if [ -n "$CONFIG_SRC" ]; then
+  say "taskdesk.json"
+  "$DIR/scripts/server/config.sh" stage "$CONFIG_SRC" || die "taskdesk.json was refused (see above)"
+fi
+# Its keys are in a root-only file now (or were never given): out of the environment of everything below.
+for v in $(compgen -e | grep '^TASKDESK_SECRET_' || true); do unset "$v"; done
+
 say "3/4 Install (10 to 15 minutes on a new machine)"
 HARDEN="${WITH_HARDEN:-1}"
 # Tailscale: key-only SSH without root login needs another way in first, Tailscale SSH; tailnet.sh hardens once it is
@@ -268,3 +288,7 @@ else
   say "4/4 On your tailnet"
   WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/tailnet.sh"
 fi
+
+# taskdesk.json on a shared server applies once the first person is there (added just above): what applied, and the
+# agent key it asked for (to the terminal only, else root-only in /etc/taskdesk/agent-key).
+[ -f /srv/taskdesk/data/taskdesk.json ] && "$DIR/scripts/server/config.sh" report /srv/taskdesk/data 90 || true

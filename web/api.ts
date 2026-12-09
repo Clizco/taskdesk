@@ -132,6 +132,8 @@ export type Task = {
   sideOf?: string | null;
   /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
   quiet?: boolean;
+  /** The task of an outside agent's key (Settings › Agent access): its cards land here, no session runs in it. */
+  outside?: { key: string; name: string };
   /** How many agent mails led to this task. */
   mailHop?: number;
 };
@@ -708,6 +710,11 @@ const rawApi = {
   webPushSubscribe: (subscription: PushSubscriptionJSON, name: string) => call<{ ok: true }>('POST', '/api/webpush', { subscription, name }),
   webPushRemove: (endpoint: string) => call<{ ok: true }>('POST', '/api/webpush/remove', { endpoint }),
   webPushTest: (endpoint: string) => call<{ ok: boolean; status: number }>('POST', '/api/webpush/test', { endpoint }),
+  /** Agent keys (server/agentkeys.ts, docs/outside-agents.md): an outside agent acts for the person with one. */
+  agentKeys: () => call<{ keys: AgentKeyRow[] }>('GET', '/api/agent-keys'),
+  /** Make an agent key (the person only): the answer holds the key, the only time it is shown. */
+  agentKeyNew: (name: string) => call<AgentKeyRow & { key: string }>('POST', '/api/agent-keys', { name }),
+  agentKeyRevoke: (id: string) => call<{ ok: true }>('POST', `/api/agent-keys/${encodeURIComponent(id)}/revoke`),
   /** Every setting of the register (server/settingsreg.ts, docs/settings-api.md): `q` an id, an id prefix or words. */
   settingsAll: (q = '') => call<{ settings: SettingRow[] }>('GET', `/api/settings/all${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   /** Change one setting of the register: applied, waiting for the person's card (agents, approve level), or refused. */
@@ -1051,6 +1058,8 @@ export type LinearIssue = { identifier: string; title: string; url: string; stat
 export type FilesPreview = { canRewind: boolean; error?: string; filesChanged?: string[]; insertions?: number; deletions?: number };
 export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; error?: string; later: number } };
 
+/** One agent key (server/agentkeys.ts AgentKeyRow): never the key itself. */
+export type AgentKeyRow = { id: string; name: string; createdAt: number; lastUsedAt: number | null; task: string | null; by: 'person' | 'config' };
 /** One setting of the register (server/settingsreg.ts SettingRow). */
 export type SettingRow = { id: string; title: string; description: string; type: { kind: string; values?: string[] }; scope: 'person' | 'admin' | 'device'; level: string; section: string; value?: unknown; why?: string; where?: string; secret?: boolean };
 export type SensitiveSites = { sites: string[]; canEditSites: boolean };

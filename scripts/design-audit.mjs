@@ -41,7 +41,7 @@ export const PAGES = [
   ['scheduled', '#/scheduled'],
   ['bots', '#/bots'],
   ['hire', '#/bots/new'],
-  ...['general', 'behavior', 'care', 'features', 'accounts', 'usage', 'memory', 'folders', 'connectors', 'passwords', 'places'].map(s => [`settings-${s}`, `#/settings/${s}`]),
+  ...['general', 'behavior', 'care', 'features', 'accounts', 'usage', 'memory', 'folders', 'connectors', 'passwords', 'agents', 'places'].map(s => [`settings-${s}`, `#/settings/${s}`]),
 ]
 
 /**

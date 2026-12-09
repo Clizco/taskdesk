@@ -193,6 +193,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   chromeBridgeReload: { what: "Reloaded the browser connection", why: "It already reloaded." },
   chromeBridgeCode: { what: "Made a browser connection code", why: SECURITY },
   chromeBridgeRotate: { what: "Made a new browser connection key", why: SECURITY },
+  agentKeyNew: { what: "Made an agent key", why: "Revoke it in Settings › Agent access." },
+  agentKeyRevoke: { what: "Revoked an agent key", why: SECURITY },
   webPushSubscribe: { what: "Turned on notifications in this browser", why: "Turn them off again in Settings › Notifications." },
   webPushRemove: { what: "Turned off notifications in this browser", why: "Turn them on again in Settings › Notifications." },
   onboardingFinish: { what: "Finished the welcome tour", why: "Open it again with ⌘K › Welcome tour." },

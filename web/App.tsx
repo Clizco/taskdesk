@@ -122,6 +122,7 @@ import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
+import { AgentAccessPage } from "./AgentAccess.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { stepFromLeft, upNext } from "./inbox.ts";
@@ -3457,6 +3458,13 @@ export function App() {
         run: () => setSettings("memory"),
       },
       {
+        id: "agent-access",
+        label: "Agent access: keys for outside agents…",
+        group: "Taskdesk",
+        hint: "Let Claude Code or Codex outside Taskdesk change settings for you (CLI and MCP)",
+        run: () => setSettings("agents"),
+      },
+      {
         id: "usage",
         label: "Usage: where the limits go…",
         group: "Taskdesk",
@@ -4592,6 +4600,7 @@ export function App() {
         ]
       : [{ id: "connectors" as const, label: devOn ? "Connectors per folder" : "Connectors", group: "Access", keys: "⇧M" }]),
     ...(pwEntry ? [{ id: "passwords" as const, label: "Passwords", group: "Access", ...pwEntry }] : []),
+    { id: "agents", label: "Agent access", group: "Access" },
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(server ? [{ id: "import" as const, label: "Import from your computer", group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
@@ -4907,6 +4916,19 @@ export function App() {
       }
       case "memory":
         return <MemoryPage flash={(t) => flash(t)} />;
+      case "agents":
+        return (
+          <AgentAccessPage
+            flash={(t) => flash(t)}
+            onOpenTask={(id) => {
+              const t = tasksRef.current.find((x) => x.id === id);
+              if (!t) return flash("Its task shows once the agent used the key.");
+              setSettings(null);
+              setTab(viewOf(t));
+              setSelected(id);
+            }}
+          />
+        );
       case "usage":
         return (
           <UsagePage

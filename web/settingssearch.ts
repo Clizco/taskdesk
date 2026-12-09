@@ -47,6 +47,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
   browser: "browser chrome live view server browser",
   memory: "memory remember notes forget facts what agents know",
+  agents: "agent access keys api token outside agent claude code codex cli mcp automation provision script",
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
@@ -148,6 +149,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] },
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] },
   // Passwords (server)
+  { section: "agents", label: "Agent keys", words: "api key token outside agent claude code codex cli mcp revoke new key" },
+  { section: "agents", label: "New key", words: "make create agent key token" },
+  { section: "agents", label: "Agent access", words: "outside agents keys api" },
+  { section: "agents", label: "Key", words: "copy the new key once" },
+  { section: "agents", label: "Use it", words: "taskdesk api settings mcp claude mcp add codex config" },
+  { section: "agents", label: "Command line", words: "cli taskdesk api settings get set terminal" },
+  { section: "agents", label: "MCP server", words: "mcp claude code codex claude mcp add tools" },
   { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] },
   { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] },
   { section: "passwords", label: "Copy a connected vault in", words: "copy sync connected vault", only: ["server"] },

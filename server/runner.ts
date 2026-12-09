@@ -1015,6 +1015,13 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
+  // An outside agent's key task (agentkeys.ts): no session runs in it. A message to it (the person's, or Taskdesk's
+  // answer to a settings card) is kept in its chat, where the outside agent reads it (GET /api/agent/messages).
+  if (task.outside) {
+    const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
+    addEvent(taskId, { kind: 'user', text, by, mode: 'wait', ...(from ? { person: from } : {}) });
+    return;
+  }
   // An Inbox conversation's session the person talks to themselves becomes a task of their lists (Active).
   if (task.channel === 'inbox' && by === 'person' && !task.listed) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Taskdesk would say by
@@ -2646,12 +2653,14 @@ async function agyOneShot(task: Task, prompt: string, signal?: AbortSignal): Pro
 
 /** The taskdesk tools over MCP (streamable HTTP, JSON responses) for engines that are not the Claude Agent SDK. */
 setTaskdeskHandler((taskId, msg) => handleMcp(taskId, msg));
-export async function handleMcp(taskId: string, msg: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }): Promise<unknown | null> {
+/** The taskdesk tools of a task as an MCP server (JSON-RPC). `only`: just these tools (an outside agent's key gets the
+ *  settings and API tools, routes/agents.ts AGENT_TOOLS). */
+export async function handleMcp(taskId: string, msg: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }, only?: readonly string[]): Promise<unknown | null> {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id ?? null, result });
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
   if (msg.id === undefined || msg.id === null) return null; // a notification
   if (!getTask(taskId)) return fail(-32602, 'Unknown task');
-  const tools = taskdeskTools(taskId, () => running.get(taskId)?.outcome ?? { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null });
+  const tools = taskdeskTools(taskId, () => running.get(taskId)?.outcome ?? { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null }).filter((t) => !only || only.includes(t.name));
   switch (msg.method) {
     case 'initialize':
       return reply({ protocolVersion: (msg.params?.protocolVersion as string) ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'taskdesk', version: '1.0.0' } });

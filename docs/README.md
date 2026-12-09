@@ -38,6 +38,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [voice-transcription.md](voice-transcription.md): which models turn voice messages and dictation into text, on a server and on a Mac, and the settings for them
 - [bug-reports.md](bug-reports.md): report a bug or an idea from any app, as a GitHub issue or privately to the team: what a report holds, what is masked, where it goes
 - [settings-api.md](settings-api.md): every setting through one API for you and your agents: levels (free, approve on a card, never), the tools and routes
+- [outside-agents.md](outside-agents.md): Claude Code or Codex on your laptop (or an agent that sets up a server) changes Taskdesk with an agent key, the `taskdesk` command line or `taskdesk mcp`, and `taskdesk.json` at install
 - [care.md](care.md): how Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Taskdesk project
 
 ## For contributors

@@ -40,6 +40,7 @@ import { doctorLine as leftoversLine, leftoversCommand } from '../lib/leftovers.
 import { doctorLine as partnerLine, partnerCommand } from '../lib/partner.mjs'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { ensureCompat, migrate, migrateQuietly } from '../lib/migrate.mjs'
+import { AGENT_HELP, agentCommand } from '../lib/agentcli.mjs'
 
 // Node gives each address only 250 ms to connect before it tries the next one; on a slow network (a phone hotspot)
 // every attempt runs out and fetch fails although curl gets through. A longer attempt keeps fast networks fast.
@@ -194,6 +195,8 @@ Coordinator (after setup --coordinator)
                              the subagents of this session; flags those that stopped silently
   partner [seen [--at time]] the partner check: whose Slack messages, which connector, the window since
                              the last check and the session cron job; seen: record a finished check
+
+${AGENT_HELP}
 `
 
 const [cmd, ...rest] = process.argv.slice(2)
@@ -733,6 +736,16 @@ async function main() {
     }
     case 'doctor':
       return doctor()
+    // Outside agents (lib/agentcli.mjs, docs/outside-agents.md): Taskdesk's settings and API, the MCP server, agent keys.
+    case 'api':
+    case 'settings':
+    case 'mcp':
+    case 'agent-key':
+    case 'config': {
+      const code = await agentCommand(cmd, rest, { getSecret: n => getItem(DEFAULT_SERVICE, n) })
+      if (code) process.exitCode = code
+      return
+    }
     case 'leftovers':
       return leftoversCommand({ clean: flag('--clean'), all: flag('--all'), json: flag('--json') })
     case undefined:

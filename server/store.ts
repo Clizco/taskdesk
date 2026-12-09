@@ -55,6 +55,9 @@ export type Task = {
   systemFix?: boolean;
   /** The nightly care task (retro.ts): its idle row stays out of Needs you and Working (web/view.ts quietAway); an open card or a failure still shows. It stays in Scheduled and Settings › Care. */
   quiet?: boolean;
+  /** The task of an outside agent's key (agentkeys.ts, docs/outside-agents.md): its cards and activity land here; no
+   *  session ever runs in it (a message to it is kept for the outside agent, runner.ts `send`). Also `quiet`. */
+  outside?: { key: string; name: string };
   /** Where the agent runs (places.ts); missing = this Mac. */
   place?: string;
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the

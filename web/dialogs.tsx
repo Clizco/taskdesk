@@ -176,6 +176,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['T  (Usage, month)', 'Back to this month'],
     ['N  (Passwords)', 'New vault'],
     ['I  (Passwords)', 'Import passwords from another password manager'],
+    ['N  (Agent access)', 'New agent key for an outside agent'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
     ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
     ['P  (Taskdesk network)', 'A join code for the iPhone app'],
