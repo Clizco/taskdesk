@@ -1,5 +1,5 @@
 // Logins (multiplayer): the person's connector logins and stored keys, from any device (server/logins.ts).
-//   GET  /api/logins            the page: connectors, keys (names only), what is broken
+//   GET  /api/logins            the page: connectors, keys (names only), what is broken, `catalog` (Connect a service)
 //   GET  /api/logins/summary    { broken } for a badge (the last state; read once if there is none)
 //   POST /api/logins/login      { name, app? } → { url }: the provider's sign-in; app: it ends in the iPhone app (a Google
 //                               account: Taskdesk's own page /oauth/google/<name>, googlesignin.ts)
@@ -18,13 +18,21 @@ import { lastLogins, markAppLogin, refreshLogins } from '../logins.ts';
 import { forgetPersonServers } from '../mcp.ts';
 import { publicHost } from './connectors.ts';
 import { googleTicket } from '../googlesignin.ts';
+import { CATALOG, connectedAs } from '../../web/connectorCatalog.ts';
 
 function me(ctx: Ctx): Person | null {
   if (!isMultiplayer()) return null;
   return actingPerson(ctx) ?? null;
 }
 const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
-const page = async (p: Person) => ({ available: true, ...(await refreshLogins(p, { notify: false })) });
+/** The most used services of the catalog (web/connectorCatalog.ts), each with the connector that has it: the phone
+ *  apps' "Connect a service" (the web shows the whole catalog). Connect starts a task with GET /api/connectors/prompt. */
+export const catalogFor = (names: string[]) =>
+  CATALOG.filter((e) => e.popular).map((e) => ({ id: e.id, title: e.title, about: e.about, connected: connectedAs(e, names) }));
+const page = async (p: Person) => {
+  const l = await refreshLogins(p, { notify: false });
+  return { available: true, ...l, catalog: catalogFor(l.connectors.map((c) => c.name)) };
+};
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {

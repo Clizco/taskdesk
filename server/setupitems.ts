@@ -216,12 +216,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Server (recommended): phone app › Settings › Protected › Add Google or Microsoft account. Pick read only or with writing.',
-        'Or an open connector: taskdesk search google (or ms365), then taskdesk add <name>, and sign in.',
+        'Settings › Connectors › Connect a service › Google Workspace or Microsoft 365 › Connect (also in the phone app). A task connects it with you and picks the way that needs the least setup.',
+        'Server with protected sign-in set up (the phone app\'s Settings › Protected lists Add Google or Add Microsoft): add the account there. Pick read only or with writing.',
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Server with the phone paired: recommend protected connectors (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account on the phone under Settings › Protected; nothing to install here. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): it lists the ways in order, each without a Google Cloud project first (protected connectors when this server has their sign-in, a Google client already in the key store, Claude\'s own Gmail, Calendar and Drive connectors on a computer signed in to claude.ai). Microsoft 365 needs no app of the person\'s own. Never start a Google Cloud project without the person\'s yes on a card.',
       you: 'Sign in to the mail account (in the phone app for the protected kind)',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
     },

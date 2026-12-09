@@ -53,3 +53,19 @@ test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page"
   assert.match(p, /failed: x/);
   assert.match(connectPrompt(e("slack")), /--stdin/);
 });
+
+test("Google: every way without a Google Cloud project first, the project only after a yes", () => {
+  const g = e("google");
+  const server = connectPrompt(g, { shared: true, protectedGoogle: true });
+  // Protected first where the server has the phone's Google sign-in, then a client already in the key store.
+  assert.ok(server.indexOf("Settings › Protected › Add Google") < server.indexOf("GOOGLE_OAUTH_CLIENT_ID"));
+  assert.match(server, /Never start that on your own/);
+  // Claude's own connectors need a computer signed in to claude.ai: never on a shared server.
+  assert.doesNotMatch(server, /claude\.ai › Settings › Connectors/);
+  const computer = connectPrompt(g);
+  assert.match(computer, /claude\.ai › Settings › Connectors/);
+  assert.doesNotMatch(computer, /Settings › Protected/);
+  assert.match(computer, /only Claude sessions, not Codex, Antigravity/);
+  // Microsoft 365 is unchanged: its connector brings its own sign-in.
+  assert.doesNotMatch(connectPrompt(e("ms365")), /Google Cloud/);
+});

@@ -206,7 +206,7 @@ struct TaskListView: View {
         .onChange(of: push.openTask, initial: true) { _, id in
             guard let id else { return }
             push.openTask = nil
-            showNew = false; showSettings = false
+            showNew = false; showSettings = false; showLogins = false; showVault = false
             tab = .tasks
             section = chipOf(store.task(id)?.view ?? .input)
             open(id)

@@ -37,6 +37,7 @@ struct LoginsView: View {
                 Section { Text("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.").foregroundStyle(.secondary) }
             } else if let page {
                 statusSection(page)
+                if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
                 ForEach(Self.groups) { g in
                     let rows = page.connectors.filter { $0.how == g.id }
                     if !rows.isEmpty {
@@ -246,7 +247,49 @@ struct LoginsView: View {
         return RelativeDateTimeFormatter().localizedString(for: d, relativeTo: Date())
     }
 
+    /// Connect a service (the same words as the web's Connectors page): a Taskdesk task connects it with you.
+    @ViewBuilder private func connectSection(_ catalog: [LoginCatalogItem]) -> some View {
+        Section {
+            ForEach(catalog) { e in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.title).font(.subheadline.weight(.medium))
+                        Text(e.about).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if e.connected != nil {
+                        Text("Connected").font(.caption).foregroundStyle(.green)
+                    } else if busy == "connect:\(e.id)" {
+                        ProgressView()
+                    } else {
+                        Button("Connect") { Task { await connect(e) } }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(busy != nil)
+                    }
+                }
+            }
+        } header: { Text("Connect a service") } footer: {
+            Text("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web.")
+        }
+    }
+
     // MARK: - Actions
+
+    private func connect(_ e: LoginCatalogItem) async {
+        guard let api = store.api else { return }
+        busy = "connect:\(e.id)"
+        defer { busy = nil }
+        do {
+            let prompt = try await api.connectPrompt(e.id)
+            let t = try await api.newTask(prompt: prompt, cwd: "~")
+            store.add(t)
+            // The task list opens it (and closes Settings), like a tapped notification.
+            Push.shared.openTask = t.id
+        } catch {
+            note = (false, "\(e.title): \(error.localizedDescription)")
+        }
+    }
 
     private func load() async {
         guard let api = store.api else { return }

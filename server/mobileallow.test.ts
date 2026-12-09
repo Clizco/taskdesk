@@ -120,3 +120,12 @@ test('the phone reads, adds and changes issues; groups, labels, delete and the L
     ['GET', '/api/issues/TAS-2/extra'],
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('the phone may read the brief of a Connect, nothing else of the connectors API', () => {
+  assert.equal(ok('GET', '/api/connectors/prompt'), true);
+  for (const [m, p] of [
+    ['POST', '/api/connectors/prompt'],
+    ['POST', '/api/connectors/add'],
+    ['GET', '/api/connectors/keys'],
+  ]) assert.equal(ok(m, p), false, `${m} ${p}`);
+});

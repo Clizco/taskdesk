@@ -305,8 +305,8 @@ class MainActivity : ComponentActivity() {
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
                             else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
                             else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(Api(pairing!!), pairing!!, me, offline, onDisconnect = { subpage.value = null; store.unpair() }) { subpage.value = null }
-                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
-                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
+                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) }) { subpage.value = null }
+                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault, onConnectors = if (me?.multiplayer == true) ({ subpage.value = "connectors" }) else null) { subpage.value = null }
                         }
                         // On a wide window the new task and the chat take the right column, beside the list (Tasks only).
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {

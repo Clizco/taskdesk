@@ -16,6 +16,8 @@ import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
+import { CATALOG, connectPrompt } from '../../web/connectorCatalog.ts';
+import { providers } from '../vault.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
@@ -152,6 +154,15 @@ export function register(router: Router) {
     if (url.pathname === OPENROUTER_CALLBACK) return openRouterCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
+    // GET /api/connectors/prompt?id=<catalog id>&failed=<why>: the brief of the task that connects one service of the
+    // catalog (web/connectorCatalog.ts), with what only the server knows (protected Google sign-in set up here). The
+    // web's Connect and the phone apps' Connect a service start a task with it (POST /api/tasks).
+    if (parts[1] === 'connectors' && parts[2] === 'prompt' && parts.length === 3 && method === 'GET') {
+      const e = CATALOG.find((x) => x.id === url.searchParams.get('id'));
+      if (!e) return json(res, 404, { error: 'No such service.' });
+      const failed = url.searchParams.get('failed')?.slice(0, 500) || undefined;
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed, protectedGoogle: providers().some((x) => x.id === 'google') }) });
+    }
     if (parts[1] === 'connectors') {
       const p = me(ctx);
       if (isMultiplayer()) {

@@ -19,7 +19,11 @@ import kotlinx.serialization.json.jsonObject
     val secrets: List<LoginSecret> = emptyList(),
     val broken: List<LoginBroken> = emptyList(),
     val at: String? = null,
+    /** Connect a service: the most used services, each with the connector that has it (null: not connected). */
+    val catalog: List<LoginCatalogItem> = emptyList(),
 )
+
+@Serializable data class LoginCatalogItem(val id: String = "", val title: String = "", val about: String = "", val connected: String? = null)
 
 @Serializable data class LoginConnector(
     val name: String = "",
@@ -55,6 +59,11 @@ import kotlinx.serialization.json.jsonObject
 suspend fun Api.people(): List<PersonItem> = json.decodeFromString(ListSerializer(PersonItem.serializer()), call("/api/people"))
 
 suspend fun Api.logins(): LoginsPage = json.decodeFromString(LoginsPage.serializer(), call("/api/logins", long = true))
+
+/** The brief of a task that connects one service of the catalog (server/routes/connectors.ts). */
+suspend fun Api.connectPrompt(id: String): String =
+    json.parseToJsonElement(call("/api/connectors/prompt?id=" + java.net.URLEncoder.encode(id, "UTF-8"))).jsonObject["prompt"]
+        ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: error("No brief for $id")
 
 /** How many logins or keys are broken (the Settings tab's "!"). */
 suspend fun Api.loginsBroken(): Int =

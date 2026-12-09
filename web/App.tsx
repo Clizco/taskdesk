@@ -4532,8 +4532,11 @@ export function App() {
   // A task that connects one service for the person (a key, an own OAuth app, an account, a failed sign-in, or every
   // Connect on a computer on its own); it opens at once.
   const connectByAgent = (e: CatalogEntry, failed?: string) => {
+    // The server's brief (it knows whether protected Google is set up here); the local one when it is older.
     return api
-      .create({ prompt: connectPrompt(e, { shared: mp, failed }), cwd: "~", model: "" })
+      .connectPrompt(e.id, failed)
+      .then((r) => r.prompt, () => connectPrompt(e, { shared: mp, failed }))
+      .then((prompt) => api.create({ prompt, cwd: "~", model: "" }))
       .then((t) => {
         setSettings(null);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));

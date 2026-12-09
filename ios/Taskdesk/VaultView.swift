@@ -72,9 +72,13 @@ struct VaultView: View {
                         }
                         .disabled(busy != nil)
                     }
+                    // No protected sign-in on this server: the way to connect Gmail or Microsoft 365 now, not a dead end.
+                    if page.providers.isEmpty && store.multiplayer {
+                        NavigationLink { LoginsView() } label: { Label("Connect a service", systemImage: "plus") }
+                    }
                 } header: { Text("Protected accounts") } footer: {
                     Text(page.providers.isEmpty
-                        ? "Taskdesk on the server has no sign-in set up for protected accounts yet."
+                        ? "This server has no sign-in for protected accounts yet. To connect a Google or Microsoft account now: Connect a service (Settings › Connectors), and a task sets it up with you."
                         : "Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind \(Biometry.name); every task needs your approval here first.")
                 }
                 let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }.prefix(10)

@@ -146,7 +146,7 @@ internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -
  * accounts themselves. Every Approve asks for the phone's fingerprint, face or screen lock first.
  */
 @Composable
-fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
+fun ProtectedScreen(vm: VaultModel, onConnectors: (() -> Unit)? = null, onBack: () -> Unit) {
     val page by vm.page.collectAsState()
     val note by vm.note.collectAsState()
     val error by vm.error.collectAsState()
@@ -215,8 +215,14 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
                 }
             }
         }
+        // No protected sign-in on this server: the way to connect Gmail or Microsoft 365 now, not a dead end.
+        if (pg.providers.isEmpty() && onConnectors != null) {
+            item(key = "connect") {
+                TextButton(onClick = onConnectors, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Connect a service") }
+            }
+        }
         item {
-            Foot(if (pg.providers.isEmpty()) "Taskdesk on the server has no sign-in set up for protected accounts yet."
+            Foot(if (pg.providers.isEmpty()) "This server has no sign-in for protected accounts yet. To connect a Google or Microsoft account now: Connect a service (Settings › Connectors), and a task sets it up with you."
             else "Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind your ${dev.taskdesk.mobile.secure.Auth.NAME}; every task needs your approval here first.")
         }
         val past = pg.grants.filter { it.state != "pending" && it.state != "active" }.take(10)

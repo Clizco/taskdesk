@@ -115,6 +115,12 @@ The *sensitive* and *highly sensitive* variants only unlock properties marked as
 
 One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and one OAuth client per team.
 
+**Ways without a Google Cloud project** (Taskdesk's Connect, `GET /api/connectors/prompt?id=google`, tries them in this order and asks before it makes a project):
+
+- **Protected connectors** on a server whose phone app has a Google sign-in (`TASKDESK_VAULT_GOOGLE_CLIENT_ID`): the phone app's Settings › Protected › Add Google. Every engine (Claude Code, Codex, Antigravity) gets it, each task asks on the phone.
+- **A client someone of the team already made**: `taskdesk secret list --all` names `GOOGLE_OAUTH_CLIENT_ID`; then only `taskdesk add google --account …`.
+- **Claude's own Gmail, Google Calendar and Google Drive connectors** (claude.ai › Settings › Connectors): only on a computer whose Claude Code is signed in with a claude.ai login, only for Claude sessions (not Codex, Antigravity or other models), and with fewer tools. A server's Claude accounts are long-lived setup tokens shared by everyone, so they do not bring a person's claude.ai connectors.
+
 It runs with the full tool set (`--tool-tier complete`), so Claude can do what you do in Gmail: archive, label, mark read, draft, read threads and attachments, manage filters. The same goes for Calendar, Drive and the rest.
 
 **Make the team's client (once, by an admin):**
