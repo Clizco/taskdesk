@@ -5,6 +5,8 @@
 //   - `desktop`: a Desktop client for the open Google connector (workspace-mcp, kit/recipes.json `google`).
 // Client IDs and an installed app's secret are public by design (they ship inside every copy), so they live in the
 // repository. The person's own client always wins, and TASKDESK_GOOGLE_CLIENT=off turns the defaults off.
+// They are used only once `live` is true in the file (after Google's verification of the project); until then every
+// install keeps its own Google Cloud project, and TASKDESK_GOOGLE_CLIENT=on uses them anyway (tests, the team).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,9 +14,13 @@ import { fileURLToPath } from 'node:url'
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'google-client.json')
 
 let cached
-/** The shipped clients, or null when turned off (TASKDESK_GOOGLE_CLIENT=off) or the file is missing. */
+/**
+ * The shipped clients, or null when turned off (TASKDESK_GOOGLE_CLIENT=off), not live yet (the file's `live`, unless
+ * TASKDESK_GOOGLE_CLIENT=on) or the file is missing.
+ */
 export function googleClient(env = process.env) {
-  if (String(env.TASKDESK_GOOGLE_CLIENT ?? '').trim().toLowerCase() === 'off') return null
+  const mode = String(env.TASKDESK_GOOGLE_CLIENT ?? '').trim().toLowerCase()
+  if (mode === 'off') return null
   if (cached === undefined) {
     try {
       cached = JSON.parse(fs.readFileSync(FILE, 'utf8'))
@@ -22,7 +28,8 @@ export function googleClient(env = process.env) {
       cached = null
     }
   }
-  return cached
+  if (!cached) return null
+  return cached.live === true || mode === 'on' ? cached : null
 }
 
 /** The kit's key names of the open Google connector's client (one pair: both come from the same client). */

@@ -23,6 +23,8 @@ export type ChannelApi = {
 
 const apis = new Map<string, ChannelApi>();
 export const addChannelApi = (id: string, a: ChannelApi) => void apis.set(id, a);
+/** The messengers turned off on this server (their routes answer 404): the settings register reports them unavailable. */
+export const messengersOff = (): string[] => [...apis].filter(([, a]) => !a.available()).map(([id]) => id);
 
 const agentAsks = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 

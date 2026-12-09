@@ -322,9 +322,12 @@ export function register(router: Router) {
           // Single computer: the key typed in the app (the phone) goes straight into the Keychain (the kit's store
           // elsewhere), never back out. Without a value: a terminal where the person types it, as before.
           const body = await readBody(req);
-          if (typeof body.value === 'string' && !isServer()) {
+          // An agent: the settings register decides (a card, or on a server for one person the refusal with where).
+          if (typeof body.value === 'string') {
             const viaReg = await agentSet(ctx, `providers.${p.id}.key`, body.value);
             if (viaReg) return json(res, viaReg.status, viaReg.body);
+          }
+          if (typeof body.value === 'string' && !isServer()) {
             setLocalKey(p.key, body.value);
             return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
           }

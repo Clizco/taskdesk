@@ -330,8 +330,11 @@
     "z-index-raw": 1
   },
   "web/css/panel-sections.css": {
-    "radius-raw": 4,
+    "radius-raw": 2,
     "selector-dup": 3
+  },
+  "web/css/progress.css": {
+    "radius-raw": 3
   },
   "web/css/queued.css": {
     "radius-raw": 1
@@ -385,12 +388,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 161,
+    "color-raw": 156,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 164,
+    "radius-raw": 151,
     "selector-dup": 15,
-    "styles-rule": 2924,
+    "styles-rule": 2889,
     "z-index-raw": 40
   }
 }

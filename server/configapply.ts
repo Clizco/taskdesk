@@ -151,7 +151,7 @@ async function applyOnce(opts: { force?: boolean }): Promise<ConfigResult | null
       }
       const out = await setSetting(ctx, id, value, undefined, { config: true });
       if (out.status < 300) r.applied.push(id);
-      else r.refused.push({ id, why: errorOf(out.body) });
+      else r.refused.push({ id, why: whyOf(out.body) });
     } catch (e) {
       r.refused.push({ id, why: (e as Error).message });
     }
@@ -163,6 +163,8 @@ async function applyOnce(opts: { force?: boolean }): Promise<ConfigResult | null
   } catch {
     /* no installer file */
   }
+  // Secrets not stored (not on the server, or refused here, e.g. a provider key on a server for one person, which lives in
+  // /etc/taskdesk/env): the installer's copy stays (0600, the service's own) so nothing given to the install is lost.
   let secretsMissing = 0;
   for (const [id, name] of Object.entries(cfg.secrets ?? {})) {
     const found = findSetting(id);
@@ -183,8 +185,12 @@ async function applyOnce(opts: { force?: boolean }): Promise<ConfigResult | null
     try {
       const out = await setSetting(ctx, id, value, undefined, { config: true });
       if (out.status < 300) r.applied.push(id);
-      else r.refused.push({ id, why: errorOf(out.body) });
+      else {
+        secretsMissing++;
+        r.refused.push({ id, why: whyOf(out.body) });
+      }
     } catch (e) {
+      secretsMissing++;
       r.refused.push({ id, why: (e as Error).message });
     }
   }
@@ -211,6 +217,11 @@ async function applyOnce(opts: { force?: boolean }): Promise<ConfigResult | null
 }
 
 const errorOf = (body: unknown) => (body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : 'failed');
+/** A refusal with where the person does it instead (settingsapi.ts: `where` of a never or unavailable setting). */
+const whyOf = (body: unknown) => {
+  const where = body && typeof body === 'object' && 'where' in body ? String((body as { where: unknown }).where) : '';
+  return where ? `${errorOf(body)} (${where})` : errorOf(body);
+};
 
 /** At start (after the routes are up) and then every minute: a new or changed file, or one that still waits. */
 export function startConfigApply() {

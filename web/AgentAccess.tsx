@@ -7,6 +7,7 @@ import { api, type AgentKeyRow } from "./api.ts";
 import { ago } from "./md.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
+import { useT } from "./i18n.ts";
 import { Button, Notice } from "./ui/parts.tsx";
 
 /** The address an outside agent uses for this Taskdesk: the page's own origin. */
@@ -23,6 +24,7 @@ export function keyLines(origin: string, key: string): string[] {
 }
 
 export function AgentAccessPage({ flash, onOpenTask }: { flash: (text: string) => void; onOpenTask: (id: string) => void }) {
+  const tr = useT();
   const [keys, setKeys] = useState<AgentKeyRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -67,81 +69,81 @@ export function AgentAccessPage({ flash, onOpenTask }: { flash: (text: string) =
   const revoke = async (k: AgentKeyRow) => {
     try {
       await api.agentKeyRevoke(k.id);
-      flash(`Revoked: ${k.name}`);
+      flash(tr("Revoked: {name}", { name: k.name }));
       void load();
     } catch (e) {
       flash((e as Error).message);
     }
   };
-  const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => flash(`${what} copied.`));
+  const copy = (text: string, done: string) => void navigator.clipboard.writeText(text).then(() => flash(done));
   return (
     <>
-      <SetTitle title="Agent access" sub="Let an agent outside Taskdesk (Claude Code or Codex on your computer, an agent that sets up your server) change Taskdesk for you, with the same rights as a task's agent: what needs your OK waits on a card." />
+      <SetTitle title={tr("Agent access")} sub={tr("Let an agent outside Taskdesk (Claude Code or Codex on your computer, an agent that sets up your server) change Taskdesk for you, with the same rights as a task's agent: what needs your OK waits on a card.")} />
       {error && <Notice tone="danger">{error}</Notice>}
       {made && (
-        <SetGroup title={`New key: ${made.name}`} note="Copy it now: Taskdesk shows it only this once. It acts as your agent until you revoke it.">
-          <SetRow label="Key">
+        <SetGroup title={tr("New key: {name}", { name: made.name })} note={tr("Copy it now: Taskdesk shows it only this once. It acts as your agent until you revoke it.")}>
+          <SetRow label={tr("Key")}>
             <code className="agent-key">{made.key}</code>
-            <Button size="sm" onClick={() => copy(made.key, "Key")}>
-              Copy
+            <Button size="sm" onClick={() => copy(made.key, tr("Key copied."))}>
+              {tr("Copy")}
             </Button>
           </SetRow>
-          <SetRow label="Use it">
+          <SetRow label={tr("Use it")}>
             <pre className="agent-key-lines">{keyLines(here(), made.key).join("\n")}</pre>
-            <Button size="sm" onClick={() => copy(keyLines(here(), made.key).join("\n"), "Lines")}>
-              Copy
+            <Button size="sm" onClick={() => copy(keyLines(here(), made.key).join("\n"), tr("Lines copied."))}>
+              {tr("Copy")}
             </Button>
           </SetRow>
           <SetRow label="">
-            <Button size="sm" variant="ghost" onClick={() => setMade(null)} tip="Hide the key">
-              Done, I copied it
+            <Button size="sm" variant="ghost" onClick={() => setMade(null)} tip={tr("Hide the key")}>
+              {tr("Done, I copied it")}
             </Button>
           </SetRow>
         </SetGroup>
       )}
       <SetGroup
-        title="Agent keys"
-        note="Each key has its own task, “Outside agent: <name>”, where its cards and changes show. It is listed only while it waits for you."
+        title={tr("Agent keys")}
+        note={tr("Each key has its own task, “Outside agent: <name>”, where its cards and changes show. It is listed only while it waits for you.")}
         actions={
-          <Button size="sm" kbd="N" tip="New key (N)" onClick={() => (setAdding(true), setTimeout(() => nameRef.current?.focus(), 0))}>
-            New key
+          <Button size="sm" kbd="N" tip={tr("New key (N)")} onClick={() => (setAdding(true), setTimeout(() => nameRef.current?.focus(), 0))}>
+            {tr("New key")}
           </Button>
         }
       >
         {adding && (
-          <SetRow label="New key">
+          <SetRow label={tr("New key")}>
             <input
               ref={nameRef}
               className="set-input"
-              placeholder="A name, e.g. Laptop Claude Code"
+              placeholder={tr("A name, e.g. Laptop Claude Code")}
               value={name}
               maxLength={60}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => (e.key === "Enter" ? void make() : e.key === "Escape" ? (setAdding(false), setName("")) : undefined)}
-              aria-label="Key name"
+              aria-label={tr("Key name")}
             />
-            <Button size="sm" variant="primary" disabled={!name.trim() || busy} onClick={() => void make()} tip="Make the key (↵)">
-              Make key
+            <Button size="sm" variant="primary" disabled={!name.trim() || busy} onClick={() => void make()} tip={tr("Make the key (↵)")}>
+              {tr("Make key")}
             </Button>
           </SetRow>
         )}
-        {keys && !keys.length && !adding && <SetRow label="None yet" sub="New key (N) makes one for an outside agent." />}
+        {keys && !keys.length && !adding && <SetRow label={tr("None yet")} sub={tr("New key (N) makes one for an outside agent.")} />}
         {keys?.map((k) => (
-          <SetRow key={k.id} label={k.name} sub={`Made ${ago(k.createdAt)}${k.by === "config" ? " by the server's taskdesk.json" : ""} · ${k.lastUsedAt ? `last used ${ago(k.lastUsedAt)}` : "not used yet"}`}>
+          <SetRow key={k.id} label={k.name} sub={`${k.by === "config" ? tr("Made {ago} by the server's taskdesk.json", { ago: ago(k.createdAt) }) : tr("Made {ago}", { ago: ago(k.createdAt) })} · ${k.lastUsedAt ? tr("last used {ago}", { ago: ago(k.lastUsedAt) }) : tr("not used yet")}`}>
             {k.task && (
               <Button size="sm" variant="ghost" onClick={() => onOpenTask(k.task!)}>
-                Open its task
+                {tr("Open its task")}
               </Button>
             )}
             <Button size="sm" variant="danger" onClick={() => void revoke(k)}>
-              Revoke
+              {tr("Revoke")}
             </Button>
           </SetRow>
         ))}
       </SetGroup>
-      <SetGroup title="Use it" note="docs/outside-agents.md has the whole guide: the command line, the MCP server for Claude Code and Codex, and taskdesk.json for a new server.">
-        <SetRow label="Command line" sub="taskdesk settings get · taskdesk settings set <id> <json> · taskdesk api GET /api/…" />
-        <SetRow label="MCP server" sub={`claude mcp add taskdesk -- taskdesk mcp (Codex: [mcp_servers.taskdesk] command = "taskdesk", args = ["mcp"])`} />
+      <SetGroup title={tr("Use it")} note={tr("docs/outside-agents.md has the whole guide: the command line, the MCP server for Claude Code and Codex, and taskdesk.json for a new server.")}>
+        <SetRow label={tr("Command line")} sub="taskdesk settings get · taskdesk settings set <id> <json> · taskdesk api GET /api/…" /> {/* i18n-ignore */}
+        <SetRow label={tr("MCP server")} sub={`claude mcp add taskdesk -- taskdesk mcp (Codex: [mcp_servers.taskdesk] command = "taskdesk", args = ["mcp"])`} />
       </SetGroup>
     </>
   );

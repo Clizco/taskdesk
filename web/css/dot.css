@@ -1,0 +1,15 @@
+/* Dot (web/ui/parts.tsx): a status dot. It replaced .team-state (outside the sidebar), .bot-dot, .bp-dot, .live-dot,
+   .step-dot, .side-tab-dot, .work-last-dot and the update panel's dot. */
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); }
+.dot.sm { width: 6px; height: 6px; }
+.dot.ok { background: var(--live); }
+.dot.wait { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
+.dot.bad { background: var(--danger); }
+.dot.info { background: var(--info); }
+.dot.warn { background: var(--warn); }
+.dot.prio { background: var(--prio); }
+.dot.muted { background: var(--ink-faint); }
+.dot.accent { background: var(--action); }
+.dot.pulse { animation: dot-pulse 1.6s ease-in-out infinite; }
+@keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .dot.pulse { animation: none; } }

@@ -103,8 +103,9 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
       ...cfg('microsoft'),
       authorizeExtra: { prompt: 'select_account' },
     });
-  // Without a client of its own the server uses Taskdesk's (kit/google-client.json `phone`), so protected Google
-  // works with no Google Cloud project; `off` (or TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
+  // Without a client of its own the server uses Taskdesk's (kit/google-client.json `phone`) once that file says
+  // `live` (Google verified it), so protected Google then works with no Google Cloud project; `off` (or
+  // TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
   const own = (android && env.TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID?.trim()) || env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
   const g = own?.toLowerCase() === 'off' ? '' : own || googleClient(env)?.phone || '';
   if (g) {

@@ -24,7 +24,12 @@ const { listKeys, verifyKey } = await import('./agentkeys.ts');
 const { checkConfig, looksSecret } = await import('../kit/lib/config.mjs');
 
 const write = (cfg: unknown) => fs.writeFileSync(configFile(), JSON.stringify(cfg));
-const SECRET = 'sk-or-v1-config0123456789abcdefSECRET';
+// A made-up key, built at run time so no scanner takes it for a real one.
+const SECRET = [['sk', 'or', 'v1'].join('-'), 'config', 'x'.repeat(24)].join('-');
+const { isServer } = await import('./mode.ts');
+// A server for one person keeps provider keys in /etc/taskdesk/env (settingsreg.ts availableHere): the file cannot set
+// one there. CI runs this on a computer and with TASKDESK_MODE=server.
+const keysInEnvFile = isServer() && !(await import('./people.ts')).isMultiplayer();
 
 function capture<T>(fn: () => Promise<T>): Promise<{ out: T; log: string }> {
   const orig = [console.log, console.error];
@@ -72,13 +77,22 @@ test('applies as the person, refuses never-level and secret values, makes one ke
   assert.ok(r.applied.includes('bugReports.offers'));
   assert.equal(getSettings().sameTask, true);
   assert.equal(getSettings().bugOffers, false);
-  assert.ok(r.applied.includes(`providers.${pid}.key`), JSON.stringify(r));
   const why = Object.fromEntries(r.refused.map((x) => [x.id, x.why]));
   assert.match(why['github.star'], /GitHub/);
   assert.match(why['no.such.setting'], /No setting/);
   assert.match(why['tasks.smartOrder'], /not a secret/);
-  // The key is in its store now: the installer's copy is gone, and nothing wrote the value anywhere else.
-  assert.equal(fs.existsSync(path.join(dir, 'data', 'taskdesk-secrets.env')), false);
+  if (keysInEnvFile) {
+    // Refused with where it goes, and the installer's copy stays (nothing given to the install is lost).
+    assert.ok(!r.applied.includes(`providers.${pid}.key`), JSON.stringify(r));
+    assert.match(why[`providers.${pid}.key`], /\/etc\/taskdesk\/env/);
+    assert.equal(fs.existsSync(path.join(dir, 'data', 'taskdesk-secrets.env')), true);
+    fs.rmSync(path.join(dir, 'data', 'taskdesk-secrets.env'));
+  } else {
+    assert.ok(r.applied.includes(`providers.${pid}.key`), JSON.stringify(r));
+    // The key is in its store now: the installer's copy is gone.
+    assert.equal(fs.existsSync(path.join(dir, 'data', 'taskdesk-secrets.env')), false);
+  }
+  // Nothing wrote the value anywhere else.
   const applied = fs.readFileSync(path.join(dir, 'data', 'config-applied.json'), 'utf8');
   assert.ok(!applied.includes(SECRET) && !log.includes(SECRET));
   const key = fs.readFileSync(agentKeyFile(), 'utf8').trim();

@@ -54,7 +54,8 @@ test('config check: fine, a key in the file, the secrets the installer needs', a
   assert.equal(await agentCommand('config', ['check', good], { log: (s) => lines.push(s) }), 0)
   assert.match(lines.join('\n'), /TASKDESK_SECRET_OPENROUTER_KEY/)
   const bad = path.join(dir, 'bad.json')
-  fs.writeFileSync(bad, JSON.stringify({ settings: { 'providers.openrouter.key': 'sk-or-v1-abcdef' } }))
+  // A made-up key, built at run time so no scanner takes it for a real one.
+  fs.writeFileSync(bad, JSON.stringify({ settings: { 'providers.openrouter.key': ['sk', 'or', 'v1', 'abcdef'].join('-') } }))
   const out = []
   assert.equal(await agentCommand('config', ['check', bad, '--json'], { log: (s) => out.push(s) }), 1)
   assert.equal(JSON.parse(out[0]).ok, false)

@@ -67,15 +67,19 @@ if confirm == nil {
 }
 alert.window.level = .floating
 
-guard alert.runModal() == .alertFirstButtonReturn else { done(false) }
-let minutes = popup.map { windows[max(0, $0.indexOfSelectedItem)].minutes }
-
-let ctx = LAContext()
+// Touch ID or the Mac's password. macOS's own sheet has no way back from "Use Password…" to Touch ID, so its Cancel
+// brings this dialog back: "Approve with Touch ID" again asks for the finger; "Deny" really denies.
 let step = title.replacingOccurrences(of: "Taskdesk: ", with: "").replacingOccurrences(of: "?", with: "")
-let reason = confirm != nil ? step.prefix(1).lowercased() + String(step.dropFirst()) : minutes == 0 ? "let the Taskdesk server run this step on this Mac" : "open this Mac to the Taskdesk server for \(windows.first { $0.minutes == minutes }?.label ?? "a while")"
-var result: Bool?
-ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
-  DispatchQueue.main.async { result = ok }
+while true {
+  guard alert.runModal() == .alertFirstButtonReturn else { done(false) }
+  let minutes = popup.map { windows[max(0, $0.indexOfSelectedItem)].minutes }
+  let reason = confirm != nil ? step.prefix(1).lowercased() + String(step.dropFirst()) : minutes == 0 ? "let the Taskdesk server run this step on this Mac" : "open this Mac to the Taskdesk server for \(windows.first { $0.minutes == minutes }?.label ?? "a while")"
+  let ctx = LAContext()
+  var result: (ok: Bool, error: Error?)?
+  ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, error in
+    DispatchQueue.main.async { result = (ok, error) }
+  }
+  while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+  if result?.ok == true { done(true, confirm == nil ? minutes : nil) }
+  guard (result?.error as? LAError)?.code == .userCancel else { done(false) }
 }
-while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-done(result == true, confirm == nil ? minutes : nil)

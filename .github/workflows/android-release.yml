@@ -113,13 +113,15 @@ jobs:
           FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
           FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
           # Protected connectors: a Google iOS client id of your own (public; it gives the app its sign-in redirect
-          # scheme). Empty: Taskdesk's own from kit/google-client.json, the servers' default too.
+          # scheme). Empty: Taskdesk's own from kit/google-client.json once that file says "live": true (Google
+          # verified it), the servers' default too; until then an empty one leaves Google out of the build.
           VAULT_GOOGLE_CLIENT_ID: ${{ vars.VAULT_GOOGLE_CLIENT_ID }}
         run: |
           ./gradlew --no-daemon bundleRelease -Ptaskdesk.versionCode="$VERSION_CODE" -Ptaskdesk.versionName="$VERSION_NAME" \
             -Ptaskdesk.fcm.appId="$FCM_APP_ID" -Ptaskdesk.fcm.apiKey="$FCM_API_KEY" \
             -Ptaskdesk.fcm.projectId="$FCM_PROJECT_ID" -Ptaskdesk.fcm.senderId="$FCM_SENDER_ID" \
             -Ptaskdesk.vault.googleClientId="$VAULT_GOOGLE_CLIENT_ID"
+          [ -n "$VAULT_GOOGLE_CLIENT_ID" ] || grep -Eq '"live"[[:space:]]*:[[:space:]]*true' ../kit/google-client.json || echo "::warning::No VAULT_GOOGLE_CLIENT_ID in the environment play and Taskdesk's own Google client is not live yet: Add Google under Protected cannot finish its sign-in."
           [ -n "$FCM_APP_ID" ] && echo "Push: on" >> "$GITHUB_STEP_SUMMARY" || echo "::warning::No FCM_* variables in the environment play: this build has no push."
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab > /dev/null
           echo "versionName $VERSION_NAME, versionCode $VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"

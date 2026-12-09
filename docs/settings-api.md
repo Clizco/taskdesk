@@ -18,9 +18,23 @@ The register is `server/settingsreg.ts` (one entry per setting, pure and tested)
 | `level` | What an agent's change does: `free`, `approve` or `never` (below). |
 | `why`, `where` | Why it waits or is refused, and where you change it yourself. |
 | `secret` | The value is never shown: reading it says only whether it is set. |
+| `only`, `available` | Where it works (below). |
 
 Reading and writing go through the same API routes the app's buttons call, so every rule of a route (checks, admin
 rights, side effects) stays in one place.
+
+## Where a setting works
+
+One rule, `availableHere` in `server/settingsreg.ts`, says for each entry, the kind of install and the person:
+
+- **Not here** (`only`): a server's setting on a computer, a computer's on a server, a shared server's with one person.
+  It is not listed, and a change answers 404.
+- **Here, but not changeable here** (the entry's `available`, plus the admin rule): an `admin` setting on a shared
+  server for someone who is not an admin, a provider key on a server for one person (keys live in its
+  `/etc/taskdesk/env`), a messenger turned off on this server. `settings_get` lists it with level `never`, the reason
+  and where it is done; a change is refused (403, `unavailable: true`) for the person too, and no card is made that
+  could only fail on Apply.
+- **Available**: the level decides.
 
 ## Levels
 
