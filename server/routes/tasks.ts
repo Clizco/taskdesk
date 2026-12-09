@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { answerSetting } from '../settingsapi.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
@@ -486,6 +487,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       if (choice === 'bug-never') activity(task.id, 'report', 'No more bug report offers (⌘K turns them on again)');
     }
     return { status: r.status, body: r.body };
+  }
+  if (p.kind === 'setting') {
+    // A settings change an agent asked for (settingsapi.ts): only the person applies it, as themself.
+    return answerSetting(ctx, task, card, choice === 'setting-yes');
   }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).

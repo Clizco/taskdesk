@@ -32,6 +32,7 @@ import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchan
 import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, storedVaults, syncDue } from '../pwstore.ts';
+import { agentSet } from '../settingsapi.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
@@ -123,8 +124,13 @@ export function register(router: Router) {
       if (method === 'GET' && parts.length === 4 && parts[3] === 'items') return json(res, 200, { items: itemsOf(p, parts[2]) });
       if (method !== 'POST' || parts.length !== 3) return json(res, 404, { error: 'Not found' });
       const what = parts[2];
-      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords. Agents save and change logins with login_change.' });
       const body = await readBody(req, 45 * 1024 * 1024);
+      // A vault's level: an agent's change goes through the settings register (a lower level waits for the person).
+      if (what === 'level' && byAgent(ctx) && typeof body.slug === 'string') {
+        const r = (await agentSet(ctx, `passwords.${body.slug}.level`, body.level))!;
+        return json(res, r.status, r.body);
+      }
+      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords. Agents save and change logins with login_change.' });
       // An agent adds; changing an item is login_change (which keeps the old values).
       if (what === 'item' && byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Change an item with login_change: it keeps the old values in the history.' });
       if ((what === 'reveal' || what === 'code') && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });

@@ -9,6 +9,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
+import { agentSet } from '../settingsapi.ts';
 
 /** One messenger's API (each adapter fills it). */
 export type ChannelApi = {
@@ -38,7 +39,12 @@ export function register(router: Router) {
       if (parts.length === 3 && method === 'GET') return json(res, 200, a.status(person));
       if (parts.length === 4 && method === 'POST') {
         const body = await readBody(req);
-        if (['setup', 'link', 'allow', 'unlink'].includes(parts[3]) && agentAsks(ctx)) return json(res, 403, { error: 'Only the person can do this, in Settings › Messengers.' });
+        // An agent's change goes through the settings register (settingsapi.ts): connecting the bot (it holds the token
+        // anyway) and disconnecting apply; a link code and new accounts on the allowlist wait on a card for the person.
+        if (['setup', 'link', 'allow', 'unlink'].includes(parts[3]) && agentAsks(ctx)) {
+          const r = (await agentSet(ctx, `messenger.${parts[2]}.${parts[3]}`, parts[3] === 'allow' ? body.ids : parts[3] === 'setup' ? body : true))!;
+          return json(res, r.status, r.body);
+        }
         if (parts[3] === 'setup') return json(res, 200, await a.setup(person, body));
         if (parts[3] === 'link') return json(res, 200, a.link(person));
         if (parts[3] === 'allow') return json(res, 200, a.allow(person, body.ids));

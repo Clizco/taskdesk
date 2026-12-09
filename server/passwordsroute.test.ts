@@ -41,8 +41,13 @@ test('the setup agent turns Passwords on and makes the first vault, at the picke
   assert.deepEqual(page.vaults.map((v) => v.slug), [slug]);
   // It adds into it...
   assert.equal((await callApi(agent, 'POST', '/api/passwords/item', { slug, title: 'Example', urls: ['https://example.com'], username: 'bot@example.com', password: 'x-1-y-2-z-3' })).status, 200);
-  // ...but deleting, renaming, a lower level and revealing stay the person's.
-  for (const [what, body] of [['delete-vault', { slug }], ['rename', { slug, name: 'Mine' }], ['level', { slug, level: 'free' }], ['reveal', { slug, id: 'x' }]] as const)
+  // A vault's level goes through the settings register (a higher one is free, a lower one waits on a card): the
+  // route's own rules still hold, so a level that asks needs the phone app first.
+  const up = await callApi(agent, 'POST', '/api/passwords/level', { slug, level: 'never' });
+  assert.equal(up.status, 400);
+  assert.match(String((up.body as { error: string }).error), /phone/);
+  // Deleting, renaming and revealing stay the person's.
+  for (const [what, body] of [['delete-vault', { slug }], ['rename', { slug, name: 'Mine' }], ['reveal', { slug, id: 'x' }]] as const)
     assert.equal((await callApi(agent, 'POST', `/api/passwords/${what}`, body)).status, 403, what);
 });
 

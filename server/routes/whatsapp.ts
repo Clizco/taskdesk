@@ -14,6 +14,7 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { invite, link, newChat, react, sendText, setAllow, status, summary, unlink, whatsappAvailable } from '../whatsapp.ts';
 import { chatSummary } from '../channels.ts';
+import { agentSet } from '../settingsapi.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -43,8 +44,10 @@ export function register(router: Router) {
         if (parts[2] === 'link') return json(res, 200, await link(person, body.phone));
         if (parts[2] === 'unlink') return json(res, 200, await unlink(person));
         if (parts[2] === 'allow') {
-          // The allowlist is the door to the agent: only the person's own click changes it, never an agent.
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can change who may write to your agent: Settings › Personal assistant › WhatsApp. Suggest the number to the person on a card.' });
+          // The allowlist is the door to the agent: an agent's change that lets a new number in waits on a card for the
+          // person (the settings register, settingsapi.ts); taking one out applies.
+          const viaReg = await agentSet(ctx, 'whatsapp.allow', body.numbers);
+          if (viaReg) return json(res, viaReg.status, viaReg.body);
           setAllow(ctx, body.numbers);
           return json(res, 200, await status(person));
         }

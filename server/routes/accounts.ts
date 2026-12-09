@@ -50,6 +50,7 @@ import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
+import { agentSet } from '../settingsapi.ts';
 
 const mp = () => isServer() && isMultiplayer();
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
@@ -287,8 +288,13 @@ export function register(router: Router) {
       // Multiplayer: each person's own key, typed in the app and kept in the token store; never sent back.
       if (parts[3] === 'key' && mp()) {
         if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
-        if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
         const body = await readBody(req);
+        // An agent's key waits on a card for the person (the settings register; the card never shows the key).
+        if (typeof body.value === 'string') {
+          const viaReg = await agentSet(ctx, `providers.${p.id}.key`, body.value);
+          if (viaReg) return json(res, viaReg.status, viaReg.body);
+        }
+        if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
         const value = typeof body.value === 'string' ? body.value : '';
         try {
           if (value.trim()) writeProviderKey(ctx.person, p.key, value);
@@ -317,6 +323,8 @@ export function register(router: Router) {
           // elsewhere), never back out. Without a value: a terminal where the person types it, as before.
           const body = await readBody(req);
           if (typeof body.value === 'string' && !isServer()) {
+            const viaReg = await agentSet(ctx, `providers.${p.id}.key`, body.value);
+            if (viaReg) return json(res, viaReg.status, viaReg.body);
             setLocalKey(p.key, body.value);
             return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
           }

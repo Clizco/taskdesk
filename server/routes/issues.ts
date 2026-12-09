@@ -65,7 +65,6 @@ export function register(router: Router) {
         return json(res, 404, { error: 'Not found' });
       }
       if (parts[2] === 'import' && parts[3] === 'linear' && method === 'POST') {
-        if (agent) return json(res, 403, { error: 'The person starts the Linear import (Issues › ⋯ › Import from Linear).' });
         // The server's Linear key reads the whole workspace: on a shared server only an admin imports it.
         if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server imports from Linear.' });
         const body = await readBody(req);

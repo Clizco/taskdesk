@@ -204,7 +204,7 @@ test('a Linux desktop runs a command after its own local OK, which names the tas
   box.stop();
 });
 
-test('only the person trusts a computer or turns on "without asking", never an agent', async () => {
+test('only the person trusts a computer or turns on "without asking": an agent gets a card (settings register)', async () => {
   const { register } = await import('./routes/mac.ts');
   let handler: ((ctx: never, req: never, res: never, url: URL) => Promise<unknown>) | null = null;
   register({ add: (h: never) => (handler = h) } as never);
@@ -216,8 +216,9 @@ test('only the person trusts a computer or turns on "without asking", never an a
     await handler!({ person: 'ann', actor } as never, req as never, res as never, new URL(`http://x${p}`));
     return status || res.statusCode;
   };
-  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: true }), 403);
-  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/pairing', { allow: true }), 403);
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: true }), 202);
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/pairing', { allow: true }), 202);
+  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'ask' && e.proposal?.kind === 'setting'), 'a card for the person');
   assert.equal(mc.macAuto('ann').on, false);
   assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: false }), 200, 'turning it off is fine');
 });

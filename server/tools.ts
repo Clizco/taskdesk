@@ -55,6 +55,7 @@ import { openPrs, prRefs } from './prcheck.ts';
 const prRefused = new Map<string, Set<string>>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { notDoneWhilePrOpen } from './prompts.ts';
+import { listSettings, setSetting } from './settingsapi.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
@@ -724,6 +725,25 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (args.thisTask) return call('POST', `/api/tasks/${taskId}/model`, { provider: args.provider, model: args.model });
         const r = await callApi(ctx(), 'POST', '/api/use', { provider: args.provider, model: args.model, move: false });
         if (r.status < 400) activity(taskId, 'provider', `New tasks use ${getProvider(args.provider).name}${args.model ? ` (${args.model})` : ''}`);
+        return text(`${r.status}: ${JSON.stringify(r.body)}`, r.status >= 400);
+      },
+    ),
+    def(
+      'settings_get',
+      `Read Taskdesk's settings (every setting of the app, docs/settings-api.md): id, title, current value (a secret only as set or not), level (free: you set it; approve: ${n} approves your change on a card; never: only ${n}, with where), scope and what it does. Without \`query\`: all of them.`,
+      { query: z.string().optional().describe('An id ("models.routeMode"), an id prefix ("care.") or words ("keep awake")') },
+      async (args) => text(JSON.stringify(await listSettings(ctx(), args.query), null, 1)),
+    ),
+    def(
+      'settings_set',
+      `Change one Taskdesk setting (ids from settings_get). Level free: it applies at once. Level approve: nothing changes yet; ${n} gets a card with the exact change and Taskdesk tells you the answer (do not ask again, do not ask_user about it too). Level never: refused, with where ${n} does it.`,
+      {
+        id: z.string().describe('The setting id, e.g. "tasks.sameTask" or "providers.openrouter.key"'),
+        value: z.any().describe('The new value, of the setting\'s type (true/false, a string, a list, an object); for an action: its argument or true'),
+        why: z.string().optional().describe(`For an approve-level change: one sentence ${n} reads on the card`),
+      },
+      async (args) => {
+        const r = await setSetting(ctx(), args.id, args.value, args.why);
         return text(`${r.status}: ${JSON.stringify(r.body)}`, r.status >= 400);
       },
     ),

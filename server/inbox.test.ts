@@ -42,7 +42,8 @@ test('a channel needs a kind and an account; the same one twice is one channel',
   assert.ok(studyTask, 'the study runs in an Inbox session, out of the task lists');
   assert.equal(studyTask!.model, 'sonnet', 'on the cheaper model');
   // The rest of these tests write threads by hand: no sessions on their own.
-  assert.equal((await api('POST', '/api/inbox/auto', { on: false }, agentCtx)).status, 403, 'only the person turns it off');
+  // How drafts are made is a free setting of the register (settingsreg.ts inbox.drafts): an agent may change it too.
+  assert.equal((await api('POST', '/api/inbox/auto', { on: false }, agentCtx)).status, 200);
   assert.equal((await api('POST', '/api/inbox/auto', { on: false })).body.on, false);
   const again = await api('POST', '/api/inbox/sources', { channel: 'email', account: 'ME@example.com' });
   assert.equal(again.body.created, false);
@@ -260,8 +261,8 @@ test('a thread at its message cap still sees a new message (by id, not by count)
   assert.equal(up.incoming, true);
 });
 
-test('agents cannot start a sync', async () => {
-  assert.equal((await api('POST', '/api/inbox/sync', {}, agentCtx)).status, 403);
+test('an agent may start a sync (a free action of the settings register)', async () => {
+  assert.equal((await api('POST', '/api/inbox/sync', {}, agentCtx)).status, 200);
 });
 
 test('Send on Gmail and Slack: Taskdesk sends in code, Slack always into the thread; a failure keeps the draft as "Not sent"', async () => {
@@ -300,7 +301,9 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
 });
 
 test('sorting rules: only the person writes them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
-  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 403, 'an agent (a mail it read) never changes them');
+  // An agent's change goes to a card the person approves (settingsapi.ts); without a task of its own it is refused.
+  assert.notEqual((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 200, 'an agent (a mail it read) never changes them by itself');
+  assert.notEqual((await api('GET', '/api/inbox')).body.rules, 'Archive: everything');
   const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });
   assert.equal(set.status, 200);
   assert.equal((await api('GET', '/api/inbox')).body.rules, '## Archive\n- Newsletters and sign-in codes');

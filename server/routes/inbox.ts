@@ -36,6 +36,7 @@ import { getProvider, listProviders, providerModels } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
 import { personHome } from '../authz.ts';
+import { agentSet } from '../settingsapi.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
@@ -161,18 +162,19 @@ export function register(router: Router) {
         return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
-        if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
-        // The person's own words only: a message an agent read must never be able to change what gets archived.
-        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the sorting rules.' });
-        return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
+        // The person's own words: a message an agent read must never change what gets archived by itself. An agent's
+        // change waits on a card the person approves (the settings register, settingsapi.ts).
+        const rules = (await readBody(req)).rules;
+        const viaReg = await agentSet(ctx, 'inbox.rules', rules);
+        if (viaReg) return json(res, viaReg.status, viaReg.body);
+        return json(res, 200, { rules: setRules(person, rules) });
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
-        if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
         await syncPerson(person, research);
         return json(res, 200, { sources: readInbox(person).sources.map((s) => ({ id: s.id, sync: s.sync })) });
       }

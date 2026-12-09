@@ -17,6 +17,7 @@ import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';
 import { buildReport, getStored, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
+import { agentSet } from '../settingsapi.ts';
 
 const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 
@@ -46,9 +47,11 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[1] === 'settings' && parts[2] === 'bug-offers' && parts.length === 3 && method === 'POST') {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes this.' });
       const body = await readBody(req);
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+      // Bug reports leave this machine: an agent's change waits on a card for the person (settingsapi.ts).
+      const viaReg = await agentSet(ctx, 'bugReports.offers', body.on);
+      if (viaReg) return json(res, viaReg.status, viaReg.body);
       return json(res, 200, { on: saveSettings({ bugOffers: body.on }).bugOffers });
     }
     if (parts[1] !== 'bug-reports') return false;

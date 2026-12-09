@@ -11,6 +11,7 @@ import { actingPerson } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
 import { applyMode } from '../memory.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
+import { approveByRequest, listSettings, openRequests, setSetting } from '../settingsapi.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -53,7 +54,24 @@ export function register(router: Router) {
         return json(res, 400, { error: 'action must be star or dismiss' });
       }
     }
-    if (parts[1] === 'settings') {
+    // The settings register (settingsreg.ts, docs/settings-api.md): every setting, for the person and their agents.
+    if (parts[1] === 'settings' && parts[2] === 'all' && parts.length === 3 && method === 'GET') {
+      const q = url.searchParams.get('q') ?? url.searchParams.get('id') ?? '';
+      return json(res, 200, { settings: await listSettings(ctx, q), ...(url.searchParams.get('open') === '1' ? { open: openRequests(ctx) } : {}) });
+    }
+    if (parts[1] === 'settings' && parts[2] === 'set' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.id !== 'string') return json(res, 400, { error: 'id is required (settings_get lists them)' });
+      const r = await setSetting(ctx, body.id, body.value, typeof body.why === 'string' ? body.why : undefined);
+      return json(res, r.status, r.body);
+    }
+    // The person's answer to a settings card, by its request or card id (the card's own buttons do the same).
+    if (parts[1] === 'settings' && parts[2] === 'approve' && parts.length === 3 && method === 'POST') {
+      const r = await approveByRequest(ctx, await readBody(req));
+      return json(res, r.status, r.body);
+    }
+    // Only /api/settings itself: its sub-paths (bug-offers in reports.ts) belong to other modules.
+    if (parts[1] === 'settings' && parts.length === 2) {
       if (method === 'GET') return json(res, 200, getSettings());
       if (method === 'POST') {
         const body = await readBody(req);
