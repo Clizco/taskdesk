@@ -221,7 +221,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): it lists the ways in order, each without a Google Cloud project first (protected connectors when this server has their sign-in, a Google client already in the key store, Claude\'s own Gmail, Calendar and Drive connectors on a computer signed in to claude.ai). Microsoft 365 needs no app of the person\'s own. Never start a Google Cloud project without the person\'s yes on a card.',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): by default Google signs in with Taskdesk\'s built-in Google client (nothing to make or store; protected connectors offered next to it when this server has their sign-in); a client of the person\'s own only when they ask for one or when no built-in client is here, and then the ways without a Google Cloud project first. Microsoft 365 needs no app of the person\'s own. Never start a Google Cloud project without the person\'s yes on a card.',
       you: 'Sign in to the mail account (in the phone app for the protected kind)',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
     },

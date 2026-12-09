@@ -99,27 +99,31 @@ export const byAgent = (e: Pick<CatalogEntry, "how">) => e.how === "key" || e.ho
 const GENERIC = ["mcp", "com", "io", "net", "ai", "app", "dev", "api", "v1", "v2", "server", "github", "www"];
 
 /**
- * Google: the open connector (workspace-mcp) needs an OAuth client, and Google gives none without a Google Cloud
- * project. So the steps try every way that needs no project first and only then offer one, on a card, never on their
- * own: protected (the server has the phone app's Google sign-in), a Google client already in the key store (someone of
- * the team made it), Claude's own Gmail, Calendar and Drive connectors (a computer whose Claude Code is signed in with
- * a claude.ai login; Claude sessions only).
+ * Google: by default the open connector (workspace-mcp) signs in with Taskdesk's built-in Google client
+ * (`kit/google-client.json`, read by `googleClient` in `kit/lib/googleclient.mjs`), so there is nothing to make or
+ * store: add it and sign in. The agent checks that file itself (an older kit or a fork may have none), so this text
+ * holds with or without it. A client of the person's own is an override: only when they ask for one, or when no
+ * built-in client is here; then every way without a Google Cloud project first (a client already in the key store,
+ * protected, Claude's own connectors on a computer signed in to claude.ai), and a project only after a yes on a card.
+ * `protectedGoogle`: the server has the phone app's Google sign-in, offered as the other choice.
  */
 function googleSteps({ shared, protectedGoogle, signIn }: { shared: boolean; protectedGoogle: boolean; signIn: (n: string) => string }): string[] {
   const add = `\`taskdesk add google --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`;
-  const ways = [
+  const kit = 'the kit is two folders up from `readlink -f "$(command -v taskdesk)"`';
+  const fallback = [
+    "A Google client is already in the key store: `taskdesk secret list --all` names GOOGLE_OAUTH_CLIENT_ID (never print a value). Then add it as above; the kit uses that client.",
     ...(protectedGoogle
-      ? ["Protected (recommended on this server): its sign-in lives only on my phone, and each task asks me there once. I add it myself in the phone app: Settings › Protected › Add Google, read only or with writing. Tell me that on one card (option \"Done, I added it\"), then check it. When I want it always on without asking, take the next way."]
+      ? ["Protected: this server's phone app signs in to Google itself (Settings › Protected › Add Google, read only or with writing); its sign-in lives only on my phone and each task asks me there once. Tell me that on one card (option \"Done, I added it\"), then check it."]
       : []),
-    `A Google client is already there: \`taskdesk secret list --all\` names GOOGLE_OAUTH_CLIENT_ID (never print a value). Then ${add}`,
     ...(!shared
       ? ["Claude's own connectors: when Claude Code on this computer is signed in with my claude.ai login (`claude auth status`; an API key or a long-lived setup token does not count), I can turn on Gmail, Google Calendar and Google Drive at claude.ai › Settings › Connectors, and Claude sessions here get them by themselves (`claude mcp list` shows them as \"claude.ai Gmail\" and so on). Say on the card that they reach only Claude sessions, not Codex, Antigravity or other models, and have fewer tools than the open connector."]
       : []),
   ];
   return [
-    "Ask me on a card which Google account to connect (offer the addresses you know from my saved logins), unless only one fits.",
-    `Take the first of these ways that works here; none needs a Google Cloud project:\n${ways.map((w, i) => `   ${"abc"[i]}. ${w}`).join("\n")}`,
-    `None of these: the open connector needs a Google client of our own, made once in a Google Cloud project (about 10 minutes; one client serves the whole team). Never start that on your own: ask me on one card first, saying why (Google gives no client without a project), what it takes and what the other ways above would need. Only on my yes: make it yourself in ${shared ? "the server browser" : "the browser"} (sign in with \`login_fill\` where you can), following the kit's docs/connectors.md, section "Google" (the kit is two folders up from \`readlink -f "$(command -v taskdesk)"\`). Import its JSON with \`taskdesk secret import <file>\` (never print it), delete the file, \`taskdesk apply\`, then ${add}`,
+    `Ask me on a card which Google account to connect (offer the addresses you know from my saved logins), unless only one fits.${protectedGoogle ? " On the same card offer Protected as the other choice: the sign-in stays on my phone and each task asks me there once (the phone app's Settings › Protected › Add Google, which I do myself; then check it). The default is the open connector below, always on without asking." : ""}`,
+    `Default: Taskdesk's built-in Google client, nothing to make or store, I only sign in. It is there when the kit's \`google-client.json\` (${kit}; \`googleClient\` in its \`lib/googleclient.mjs\` reads it) has a \`desktop\` client with an \`id\`, and TASKDESK_GOOGLE_CLIENT is not \`off\`. Then ${add}`,
+    `A client of my own instead is optional: only when I ask for one, or when no built-in client is here (that file missing or empty, as in a fork, or turned off). Then take the first of these ways that works; none needs a Google Cloud project:\n${fallback.map((w, i) => `   ${"abc"[i]}. ${w}`).join("\n")}`,
+    `Only when I asked for a client of my own or none of these works: make one in a Google Cloud project (about 10 minutes; one client serves the whole team). Never start that on your own: ask me on one card first, saying why (Google gives no client without a project), what it takes and what the other ways would need. Only on my yes: make it yourself in ${shared ? "the server browser" : "the browser"} (sign in with \`login_fill\` where you can), following the kit's docs/connectors.md, section "Google" (${kit}). Import its JSON with \`taskdesk secret import <file>\` (never print it), delete the file, \`taskdesk apply\`, then ${add}`,
   ];
 }
 

@@ -155,7 +155,7 @@ export function register(router: Router) {
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
     // GET /api/connectors/prompt?id=<catalog id>&failed=<why>: the brief of the task that connects one service of the
-    // catalog (web/connectorCatalog.ts), with what only the server knows (protected Google sign-in set up here). The
+    // catalog (web/connectorCatalog.ts), with what only the server knows (protected Google sign-in set up here; whether the kit has a built-in Google client the agent checks itself). The
     // web's Connect and the phone apps' Connect a service start a task with it (POST /api/tasks).
     if (parts[1] === 'connectors' && parts[2] === 'prompt' && parts.length === 3 && method === 'GET') {
       const e = CATALOG.find((x) => x.id === url.searchParams.get('id'));

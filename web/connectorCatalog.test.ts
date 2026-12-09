@@ -54,15 +54,24 @@ test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page"
   assert.match(connectPrompt(e("slack")), /--stdin/);
 });
 
-test("Google: every way without a Google Cloud project first, the project only after a yes", () => {
+test("Google: Taskdesk's built-in client by default; an own client only on request or without one, a project only after a yes", () => {
   const g = e("google");
   const server = connectPrompt(g, { shared: true, protectedGoogle: true });
-  // Protected first where the server has the phone's Google sign-in, then a client already in the key store.
-  assert.ok(server.indexOf("Settings › Protected › Add Google") < server.indexOf("GOOGLE_OAUTH_CLIENT_ID"));
+  // The default is the built-in client, named as #852 reads it (kit/google-client.json, googleClient).
+  assert.match(server, /Default: Taskdesk's built-in Google client/);
+  assert.match(server, /google-client\.json/);
+  assert.match(server, /googleClient/);
+  // The own client is the override, after the default; the Cloud project last and only after a yes.
+  assert.ok(server.indexOf("Default:") < server.indexOf("GOOGLE_OAUTH_CLIENT_ID"));
+  assert.ok(server.indexOf("GOOGLE_OAUTH_CLIENT_ID") < server.indexOf("Google Cloud project (about"));
+  assert.match(server, /only when I ask for one, or when no built-in client is here/);
   assert.match(server, /Never start that on your own/);
+  // Protected is offered where the server has the phone's Google sign-in.
+  assert.match(server, /Settings › Protected › Add Google/);
   // Claude's own connectors need a computer signed in to claude.ai: never on a shared server.
   assert.doesNotMatch(server, /claude\.ai › Settings › Connectors/);
   const computer = connectPrompt(g);
+  assert.match(computer, /Default: Taskdesk's built-in Google client/);
   assert.match(computer, /claude\.ai › Settings › Connectors/);
   assert.doesNotMatch(computer, /Settings › Protected/);
   assert.match(computer, /only Claude sessions, not Codex, Antigravity/);
