@@ -1,0 +1,7 @@
+# gitleaks (CI "Secret scan"): the default rules, plus the one file whose values are public on purpose.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Taskdesk's own Google OAuth clients: installed-app client IDs and secret, public by design (kit/lib/googleclient.mjs)"
+paths = ['''^kit/google-client\.json$''']

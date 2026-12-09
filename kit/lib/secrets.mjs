@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
+import { builtinSecret } from './googleclient.mjs'
 
 const SERVICE = 'taskdesk'
 const MAC = process.platform === 'darwin' && process.env.TASKDESK_KIT_SECRETS !== 'file'
@@ -116,7 +117,11 @@ export function keychainWrite(service, account, value) {
 export const keychainDelete = (service, account) => (!MAC ? fileDelete(service, account) : tryRun('security', ['delete-generic-password', '-s', service, '-a', account]).ok)
 
 // GITHUB_APP_TOKEN is not stored: it is the GitHub App's current token (lib/github.mjs), renewed every 30 minutes.
-export const getSecret = name => (name === APP_TOKEN_KEY ? appTokenAt(CONFIG_DIR) : keychainRead(SERVICE, name))
+/** A stored key, else a built-in one (Taskdesk's own Google client, lib/googleclient.mjs), else null. */
+export const getSecret = name =>
+  name === APP_TOKEN_KEY ? appTokenAt(CONFIG_DIR) : (keychainRead(SERVICE, name) ?? builtinSecret(name, n => keychainRead(SERVICE, n)))
+/** Whether the person stored this key themselves (not a built-in default). */
+export const ownSecret = name => (name === APP_TOKEN_KEY ? hasSecret(name) : keychainRead(SERVICE, name) !== null)
 
 export const hasSecret = name => getSecret(name) !== null
 
