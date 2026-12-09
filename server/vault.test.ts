@@ -109,13 +109,17 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.deepEqual(v.providers({ TASKDESK_GOOGLE_CLIENT: 'off' }), []);
 });
 
-test("providers: Taskdesk's own Google client by default, the server's own wins, off turns it off", () => {
-  const shipped = JSON.parse(fs.readFileSync(new URL('../kit/google-client.json', import.meta.url), 'utf8')).phone;
-  const [g] = v.providers({});
+test("providers: Taskdesk's own Google client once live, the server's own wins, off turns it off", () => {
+  const file = JSON.parse(fs.readFileSync(new URL('../kit/google-client.json', import.meta.url), 'utf8'));
+  const shipped = file.phone;
+  // Not verified by Google yet: no Google without a client of the server's own.
+  if (!file.live) assert.deepEqual(v.providers({}), []);
+  const on = { TASKDESK_GOOGLE_CLIENT: 'on' };
+  const [g] = v.providers(on);
   assert.equal(g.id, 'google');
   assert.equal(g.clientId, shipped);
   assert.equal(g.redirectUri, `com.googleusercontent.apps.${shipped.replace(/\.apps\.googleusercontent\.com$/, '')}:/oauthredirect`);
-  assert.equal(v.providers({}, 'android')[0].clientId, shipped);
+  assert.equal(v.providers(on, 'android')[0].clientId, shipped);
   assert.equal(v.providers({ TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-own.apps.googleusercontent.com' })[0].clientId, '123-own.apps.googleusercontent.com');
   assert.deepEqual(v.providers({ TASKDESK_VAULT_GOOGLE_CLIENT_ID: 'off' }), []);
   assert.deepEqual(v.providers({ TASKDESK_GOOGLE_CLIENT: 'off' }), []);

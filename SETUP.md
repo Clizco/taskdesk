@@ -388,7 +388,7 @@ What is different in server mode:
 - **Machine:** Ubuntu 24.04 LTS, amd64 (arm64 works, but the server browser then uses Playwright's Chromium instead of Google Chrome). A fresh VM or bare-metal box that runs nothing else important.
 - **Size:** for one person with the server browser at least 4 vCPU, 8 GB RAM and 80 GB disk; agents that build and test large repos want more. For a team, 16 GB RAM or more (about 4 GB per person who works at the same time) and 8 vCPU.
 - **Accounts you need:** one model account (a Claude subscription for `claude setup-token`, or a provider key: OpenRouter, OpenAI, …), and a GitHub account or token for the repos the agents work on.
-- **Optional accounts:** an S3-compatible bucket or any other restic repository for backups; a VPN with WireGuard configs or a residential proxy for the browser exits; an OpenAI key for cloud dictation; an Apple developer account for iPhone push; a Microsoft Entra app for protected Microsoft connectors (Google needs nothing: Taskdesk ships its own Google client, `kit/google-client.json`); a 1Password account for website logins.
+- **Optional accounts:** an S3-compatible bucket or any other restic repository for backups; a VPN with WireGuard configs or a residential proxy for the browser exits; an OpenAI key for cloud dictation; an Apple developer account for iPhone push; a Google Cloud project or a Microsoft Entra app for protected connectors (Google: until Google has verified the client Taskdesk ships, `kit/google-client.json`, each install uses a project of its own); a 1Password account for website logins.
 
 Install by hand, the tailnet way (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
 

@@ -3,7 +3,8 @@
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
-import { badgeClass, buttonClass, iconButtonClass, noticeClass, type BadgeTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { useT } from "../i18n.ts";
+import { badgeClass, buttonClass, dotClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -38,9 +39,10 @@ export function Badge({ tone = "neutral", className, children, title }: { tone?:
 }
 
 /** The small × that closes a panel, hides a notice or removes an item (a tab, an attachment). */
-export function CloseX({ label = "Close", tip, ...rest }: Omit<NativeButton, "children"> & { label?: string; tip?: string }) {
+export function CloseX({ label, tip, ...rest }: Omit<NativeButton, "children"> & { label?: string; tip?: string }) {
+  const tr = useT();
   return (
-    <IconButton label={label} tip={tip} size="xs" {...rest}>
+    <IconButton label={label ?? tr("Close")} tip={tip} size="xs" {...rest}>
       <I.close />
     </IconButton>
   );
@@ -49,7 +51,8 @@ export function CloseX({ label = "Close", tip, ...rest }: Omit<NativeButton, "ch
 /** A message about the state of things: an error, a warning, a hint. `tone`: neutral, info, warn, danger (danger is
  *  announced to screen readers at once). `inline`: only the text, for an error under a field or a line in a row.
  *  `action`: buttons on the right; `onClose` adds a × (with `closeLabel`). `as` picks the element (default div). */
-export function Notice({ tone = "neutral", inline = false, action, onClose, closeLabel = "Dismiss", as: Tag = "div", className, children }: { tone?: NoticeTone; inline?: boolean; action?: ReactNode; onClose?: () => void; closeLabel?: string; as?: "div" | "p" | "span"; className?: string; children: ReactNode }) {
+export function Notice({ tone = "neutral", inline = false, action, onClose, closeLabel, as: Tag = "div", className, children }: { tone?: NoticeTone; inline?: boolean; action?: ReactNode; onClose?: () => void; closeLabel?: string; as?: "div" | "p" | "span"; className?: string; children: ReactNode }) {
+  const tr = useT();
   const role = tone === "danger" ? "alert" : "status";
   if (inline) return <Tag className={noticeClass(tone, true, className)} role={role}>{children}</Tag>;
   return (
@@ -59,11 +62,31 @@ export function Notice({ tone = "neutral", inline = false, action, onClose, clos
         <span className="notice-acts">
           {action}
           {onClose && (
-            <CloseX label={closeLabel} onClick={onClose} />
+            <CloseX label={closeLabel ?? tr("Dismiss")} onClick={onClose} />
           )}
         </span>
       )}
     </Tag>
+  );
+}
+
+/** A status dot: `tone` says the state (ok, wait, bad, info, warn, prio, muted, accent), `pulse` that it runs right
+ *  now. With `label` screen readers read it (and `tip` shows on hover); without, it is decoration next to words. */
+export function Dot({ tone = "muted", size = "md", pulse = false, label, tip, className }: { tone?: DotTone; size?: "sm" | "md"; pulse?: boolean; label?: string; tip?: string; className?: string }) {
+  return <span className={dotClass(tone, size, pulse, className)} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })} data-tip={tip} />;
+}
+
+/** A bar that fills from 0 to 100 (`value`). `label` names it for screen readers (else it is decoration next to the
+ *  number it shows); `meter` for a gauge (the context window) instead of progress. `color` is a data color (a model's
+ *  in Usage); `children` sit over the track (a marker). `tip` shows on hover. */
+export function Progress({ value, tone = "neutral", size = "md", moving = false, label, meter = false, color, tip, className, children }: { value: number; tone?: ProgressTone; size?: ProgressSize; moving?: boolean; label?: string; meter?: boolean; color?: string; tip?: string; className?: string; children?: ReactNode }) {
+  const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const a11y = label ? { role: meter ? "meter" : "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(v) } : { "aria-hidden": true };
+  return (
+    <span className={progressClass(tone, size, moving, className)} data-tip={tip} {...a11y}>
+      <span className="progress-fill" style={{ width: `${v}%`, ...(color ? { background: color } : {}) }} />
+      {children}
+    </span>
   );
 }
 

@@ -46,12 +46,12 @@
       "secrets": [
         {
           "name": "GOOGLE_OAUTH_CLIENT_ID",
-          "help": "Optional: Taskdesk's own Google client is used when you set none. Your own: Google Cloud Console → your project → Credentials → OAuth client ID (Desktop app). Setup: kit/docs/connectors.md › Google.",
+          "help": "Google Cloud Console → your project → Credentials → OAuth client ID (Desktop app). Setup: kit/docs/connectors.md › Google. Not needed once Taskdesk's own Google client is verified by Google.",
           "shared": true
         },
         {
           "name": "GOOGLE_OAUTH_CLIENT_SECRET",
-          "help": "Optional, with GOOGLE_OAUTH_CLIENT_ID: the same OAuth client's secret.",
+          "help": "Same OAuth client as GOOGLE_OAUTH_CLIENT_ID.",
           "shared": true
         }
       ],
