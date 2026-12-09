@@ -292,4 +292,22 @@ export const DE_SERVER: Record<string, string> = {
   '{from} hands this Bot over to you. Open its settings to take it over.': '{from} übergibt dir diesen Bot. Öffne seine Einstellungen, um ihn zu übernehmen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+
+  // Settings register cards and activity rows (server/settingsapi.ts, settingsreg.ts changeText)
+  'Change “{title}”?': '„{title}“ ändern?',
+  'Change “{title}” ({id})?': '„{title}“ ({id}) ändern?',
+  'Let the agent do this: {title}?': 'Soll der Agent das tun: {title}?',
+  'Let the agent do this: {title} ({id})?': 'Soll der Agent das tun: {title} ({id})?',
+  'Apply': 'Übernehmen',
+  'Do it': 'Machen',
+  'Keep as is': 'So lassen',
+  '{from} → a new value (not shown)': '{from} → ein neuer Wert (nicht gezeigt)',
+  '{from} → (removed)': '{from} → (entfernt)',
+  'The agent says: {words}': 'Der Agent sagt: {words}',
+  'Replaced by a newer request for the same setting.': 'Ersetzt durch eine neuere Anfrage für dieselbe Einstellung.',
+  'Setting not changed: the request was gone': 'Einstellung nicht geändert: die Anfrage war weg',
+  'Kept: {title}': 'Beibehalten: {title}',
+  'Not changed: {title} (its value was gone after a restart)': 'Nicht geändert: {title} (der Wert war nach einem Neustart weg)',
+  '{title}: not changed ({error})': '{title}: nicht geändert ({error})',
+  'Changed: {title} → {value} (approved)': 'Geändert: {title} → {value} (bestätigt)',
 };

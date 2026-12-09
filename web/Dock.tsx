@@ -30,7 +30,7 @@ import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
 import { canDo, onlyText, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
-import { useT, useTN, whenAt } from "./i18n.ts";
+import { serverText, useT, useTN, whenAt } from "./i18n.ts";
 
 /** A number key (1–9) for the focused open card (App.tsx sends it). */
 export const DOCK_KEY = "taskdesk:dock-key";
@@ -552,9 +552,11 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
   });
   const b = proposalButtons(opts);
   const why = ask.proposal?.kind === "bug" && ask.context ? ask.context.split("\n\n")[0] : "";
+  // A settings change (server/settingsapi.ts): the exact change (old → new), the agent's reason and why it waits, all shown.
+  const change = ask.proposal?.kind === "setting" && ask.context ? ask.context.split("\n\n").filter(Boolean) : [];
   const btn = (x: { o: (typeof opts)[number]; key: number }, cls: string) => (
     <button type="button" key={x.o.label} className={`btn sm${cls}`} onClick={() => pick(x.o)} data-tip={x.o.description}>
-      {x.o.label} {x.key <= 9 && <kbd>{x.key}</kbd>}
+      {serverText(x.o.label)} {x.key <= 9 && <kbd>{x.key}</kbd>}
     </button>
   );
   return (
@@ -565,12 +567,17 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
         </span>
         <span className="dock-suggest-text">
           <span className="dock-suggest-k">{tr("Taskdesk suggests")}</span>
-          <span className="dock-suggest-q" title={ask.question}>
-            {ask.question.replace(/\s+/g, " ")}
+          <span className="dock-suggest-q" title={serverText(ask.question)}>
+            {serverText(ask.question).replace(/\s+/g, " ")}
           </span>
         </span>
       </div>
       {why && <p className="dock-suggest-why" title={why}>{why}</p>}
+      {change.map((line, i) => (
+        <p key={i} className="dock-suggest-why" title={serverText(line)}>
+          {serverText(line)}
+        </p>
+      ))}
       {ask.commands.length > 0 && (
         <div className="dock-suggest-cmd">
           {ask.commands.map((c, i) => (
