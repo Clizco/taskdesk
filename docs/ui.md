@@ -45,7 +45,8 @@ stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/d
 Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
 width (light and dark), the desktop app's narrow window (760 px) and phone width (light and dark). It also opens
 states that only show after a key or a click (`STATES` in `scripts/design-audit.mjs`: ⌘K, ?, ⇧A, ⇧P, a settings
-search, an open setup item), and the gallery's "Notices in place" shows the floating parts (toast, update panel, setup
+search, an open setup item) and the open cards of three demo tasks (`DEMO_TASKS`, written into the test instance
+before it starts: a multi-pick question, a question with a reminder, a done card with next steps), and the gallery's "Notices in place" shows the floating parts (toast, update panel, setup
 checklist) with long texts in the page, so their wrapping is checked at every width. A new dialog or floating part
 goes into one of the two. It checks what the static lint cannot see:
 
