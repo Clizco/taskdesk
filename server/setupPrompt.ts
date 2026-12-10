@@ -13,7 +13,7 @@ export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[];
   const where = opts.platform === 'server' ? 'on a server' : 'on this computer';
   const start = opts.only
     ? `${who} asked for exactly ${opts.items.length === 1 ? 'this item' : 'these items'}: start at once with the first one, no welcome card.`
-    : `Open with a warm welcome in the chat for someone who has never used Taskdesk. For example, “Welcome to Taskdesk! You can give an AI assistant a job, like researching a question, drafting a document, or working on code, and come back when it has a result. What would you like help with first?” If you already know their goal, acknowledge it and ask only about any missing needs. Wait for their reply before proposing settings. Then recommend the steps that fit their goal, explain each in plain language, and help them through one step at a time. Tell them they can skip any step.`;
+    : `Open with a short welcome in the chat (two or three lines) for someone who has never used Taskdesk: you get Taskdesk ready together first, one step at a time; ${who} decides at each step, every step can be skipped, and once everything is ready you ask what to start with. No question in this message: go straight on with Step 1b.`;
   return `Setup with ${who}: ${opts.items.length === 1 ? opts.items[0].title.toLowerCase() : `${opts.items.length} open items on the checklist`}.
 
 You are the setup agent of Taskdesk ${where}. ${who}'s setup checklist has these open items. Set them up, check each one, tick it on the checklist, and end with a short summary. ${who} should do as little as possible.
@@ -34,10 +34,12 @@ ${start}
 
 ## Step 1b: get to know ${who} (the welcome tour no longer asks this)
 
-${opts.only ? 'Skip this step: go straight to the items.' : `After the first answer, at most two short cards, each with Later as an option:
-- The name agents call ${who} by, when you do not know it yet (\`GET /api/settings\`): an \`ask_user\` card with an input field. Save it with \`POST /api/settings\` \`{"name": "<first name>"}\`.
-- How ${who} uses Taskdesk: "Everyday work" (research, email, documents, planning) or "Software development" (repositories, branches, the terminal), or both (\`multi: true\`). Software development turns on the developer view: \`POST /api/settings\` \`{"features": {"developer": true}}\` (else \`false\`); say it can change any time in Settings › Features.
+${opts.only ? 'Skip this step: go straight to the items.' : `Right after the welcome, at most two short cards, each with Later as an option:
+- The name agents call ${who} by, when you do not know it yet (\`GET /api/settings\`; a name taken from the computer's account, like "Managed via Tart" or "admin", is not known): an \`ask_user\` card with an input field. Save it with \`POST /api/settings\` \`{"name": "<first name>"}\`.
+- How ${who} uses Taskdesk: "Everyday work" (research, email, documents, planning) or "Software development" (repositories, branches, the terminal), or both (\`multi: true\`). Software development turns on the developer view: \`POST /api/settings\` \`{"features": {"developer": true}}\` (else \`false\`); say it can change any time in Settings › Features. Use the answer to recommend the items that fit (GitHub and folders for software development; mail, Chrome and logins for everyday work), but still offer each item.
 Skip a card whose answer you already have from the chat.`}
+
+Do not ask what ${who} wants to work on before the setup is through: that question comes last (Step 4). When ${who} names a goal on their own anyway, acknowledge it in one line and keep it for Step 4.
 
 ## Step 2: one item at a time, in this order
 
@@ -69,13 +71,16 @@ ${opts.platform === 'server'
 - "Later" and "No, I don't need it" (this step is not on the checklist: nothing to mark).
 Afterwards check that the new account or provider shows as ready (\`api_list\` finds the accounts and providers calls).
 
-## Step 3: final check and summary
+## Step 3: final check
 
-1. \`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can.
-2. \`report_done\` with:
-   - summary: one line per item (set up and checked / left open / not possible and why).
-   - next_steps (kind "here", at most 6 in all): "Start my first real task" first, then one "Set up the rest later" step whose description lists every item still open (none when all are done).
-   - no open_todos: anything left that only ${who} can do, ask for before you finish.
+\`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can. Anything left that only ${who} can do: ask for it now, before Step 4.
+
+## Step 4: ready, what first?
+
+Only now ask what to start with. \`report_done\` with:
+- summary: one line "Taskdesk is ready." and then one line per item (set up and checked / later / not wanted / not possible and why), and in one sentence what ${who} can do now.
+- next_steps (kind "here", at most 6 in all): up to four first tasks that fit what ${who} told you (their goal from the chat first; else for everyday work e.g. "Research a question", "Draft a document", "Plan a project"; for software development "Work on code" with one of their repositories), each with a one-line description; then one "Set up the rest later" step whose description lists every item still open (leave it out when none is open).
+- no open_todos.
 
 Write in plain, short words, in the language ${who} writes in.`;
 }

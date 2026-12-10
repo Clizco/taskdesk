@@ -353,6 +353,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (askBeforeAnswer(taskId)) return text(answerFirst(n), true);
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
+        // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
+        // and calls ask_user in a loop): keep the card that is up instead of replacing it with a copy, and no new
+        // orchestrator call for it.
+        const same = openAsks(taskId).find((a) => sameCard(a, args.question, (args.options ?? []).map((o) => o.label)));
+        if (same) return text(`This card is already shown to ${n} and waits for their answer. Do not call ask_user again for it: end your turn now.`);
         const want = isServer() && typeof (args as { browser?: unknown }).browser === 'string' ? (args as { browser: string }).browser : '';
         // Only a real http(s) URL (`https://` alone passes a prefix check but makes new URL throw).
         const host = /^https?:\/\//.test(want) && URL.canParse(want) ? new URL(want).hostname : '';
@@ -1054,6 +1059,13 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
 /** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
+/** An open card asks the same: the same question and the same option labels (spaces and case aside). */
+export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
+  const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
+  const mine = (a.options ?? []).map((o) => norm(o.label));
+  return norm(a.question) === norm(question) && mine.length === labels.length && labels.every((l, i) => norm(l) === mine[i]);
+}
+
 export function matchAsks<T extends { question: string }>(open: T[], quoted: string): T[] {
   const q = norm(quoted).replace(/(…|\.\.\.)$/, '').trim();
   if (!q) return [];

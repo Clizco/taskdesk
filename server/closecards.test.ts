@@ -121,3 +121,18 @@ test('report_done: open to-dos take a group by name and a due date; an unknown g
   assert.match(r.content[0].text, /Reported/);
   assert.deepEqual(store.getTask(t.id)!.openTodos, [{ i: 0, text: 'Sign' }, { i: 1, text: 'Pay', due: '2026-12-24', group: g.id }]);
 });
+
+test('ask_user: the same question again while its card is open keeps that card (no copy, no replace)', async () => {
+  const t = newTask();
+  const { tool } = tools(t.id);
+  const opts = [{ label: 'Research a question' }, { label: 'Draft a document' }];
+  await tool('ask_user').handler({ question: 'What would you like help with first?', options: opts });
+  const first = openAsks(t.id)[0];
+  const again = await tool('ask_user').handler({ question: 'What would you like help with first? ', options: opts });
+  assert.match(again.content[0].text, /already shown/);
+  assert.deepEqual(openAsks(t.id).map((x) => x.id), [first.id]);
+  assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'ask').length, 1);
+  // Other options make it a new card that replaces the first.
+  await tool('ask_user').handler({ question: 'What would you like help with first?', options: [{ label: 'Work on code' }] });
+  assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
+});
