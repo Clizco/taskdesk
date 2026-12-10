@@ -302,6 +302,8 @@ export const DE_PAGES: Record<string, string> = {
   'This month': 'Dieser Monat',
   'This page can\'t be shown here.': 'Diese Seite kann hier nicht angezeigt werden.',
   'This page did not load ({error}).': 'Diese Seite hat nicht geladen ({error}).',
+  'The server behind this page is not running any more ({error}). Its task may have stopped it when it was done.': 'Der Server hinter dieser Seite läuft nicht mehr ({error}). Vielleicht hat seine Aufgabe ihn am Ende gestoppt.',
+  'Ask the agent to start it': 'Den Agenten bitten, ihn zu starten',
   'This page on your computer does not answer ({error}). Is its server still running?': 'Diese Seite auf deinem Computer antwortet nicht ({error}). Läuft ihr Server noch?',
   'Thursdays': 'Donnerstags',
   'To the trash: Undo, or Restore below': 'In den Papierkorb: Rückgängig oder unten Wiederherstellen',

@@ -13,6 +13,7 @@ import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./fra
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
+import { previewFailure, restartAsk } from "./previews.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
@@ -657,11 +658,22 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       )}
       {shown && failed && (
         <div className="preview-note">
-          {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
-            ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
-            : `${tr("This page did not load ({error}).", { error: failed })} `}
+          {(() => {
+            const why = previewFailure(preview.url, failed);
+            return why === "local"
+              ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
+              : why === "stopped"
+                ? `${tr("The server behind this page is not running any more ({error}). Its task may have stopped it when it was done.", { error: failed })} `
+                : `${tr("This page did not load ({error}).", { error: failed })} `;
+          })()}
+          <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+            {tr("Ask the agent to start it")}
+          </Button>{" "}
           <Button size="sm" onClick={() => reload()}>
             {tr("Reload")}
+          </Button>{" "}
+          <Button size="sm" onClick={onClose}>
+            {tr("Close")}
           </Button>
         </div>
       )}
