@@ -7,11 +7,12 @@
 #  3. The runner moves to /usr/local/td-ci, owned by root: a job cannot change the guard, the gate or the runner.
 #     Only _work and _diag belong to tdci. Runner and gate are LaunchDaemons.
 set -euo pipefail
+trap 'echo "mac-root-setup: failed at line $LINENO" >&2' ERR
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 owner="${SUDO_USER:?run with sudo from the account of the person}"
 src="/Users/$owner/ci-runner"
 dst=/usr/local/td-ci
-xcode="$(ls -d /Applications/Xcode-*.app /Applications/Xcode.app 2>/dev/null | head -1)"
+xcode="$(ls -d /Applications/Xcode-*.app /Applications/Xcode.app 2>/dev/null | head -1 || true)"
 [ -n "$xcode" ] || { echo "no Xcode in /Applications" >&2; exit 1; }
 [ -f "$src/.runner" ] || [ -f "$dst/runner/.runner" ] || { echo "no registered runner in $src (mac-setup.sh first)" >&2; exit 1; }
 
