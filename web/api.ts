@@ -445,6 +445,9 @@ const rawApi = {
   serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
   // Local speech to text on a server (server/serverdictation.ts, scripts/server/dictation.sh): whether it works and the
   // last install. Install: an admin's own click (an agent gets a card up instead, 202).
+  /** Location sharing: the state (and the latest position), turning it off or changing it (an agent's "on" becomes a card). */
+  location: () => call<LocationState>('GET', '/api/location'),
+  setLocation: (b: { mode?: 'off' | 'open' | 'background'; precision?: 'exact' | 'city'; why?: string }) => call<LocationState>('POST', '/api/location/settings', b),
   serverDictation: () => call<ServerDictationState>('GET', '/api/server-dictation'),
   serverDictationInstall: () => call<ServerDictationState>('POST', '/api/server-dictation', { action: 'install' }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
@@ -864,6 +867,8 @@ export type UsageShare = { id: string; label: string; cost: number; share: numbe
 export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 /** GET /api/server-dictation (server/serverdictation.ts). */
+/** Location sharing (server/location.ts, docs/location.md): the person's own; `fix` is the latest position (the person only). */
+export type LocationState = { mode: import('./location.ts').ShareMode; precision: import('./location.ts').Precision; since: number | null; fix: import('./location.ts').Fix | null };
 export type ServerDictationState = { installed: boolean; local?: boolean; off?: boolean; state?: "running" | "done" | "failed"; message?: string; at?: number; pending?: boolean; admin?: boolean };
 export type ServerUpdate = {
   installed: boolean;

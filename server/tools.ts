@@ -829,7 +829,7 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
  *  ask them to turn sharing on (a card; only their click turns it on), or turn it off. Not in incognito tasks. Each read
  *  leaves an activity row without the position, so the person sees when an agent looked. A task other people read (a
  *  Bot's team, followers) never gets the position. */
-function locationTools(taskId: string, n: string): ToolDef[] {
+export function locationTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
   if (!task0 || task0.incognito) return [];
   const person = isMultiplayer() ? (task0.owner ?? null) : null;

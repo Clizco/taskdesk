@@ -90,6 +90,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Speech to text on this server", words: "dictation whisper voice mic transcribe install local", only: ["server"] }, // i18n-ignore
   { section: "behavior", label: "Local speech to text", group: "Speech to text on this server", words: "whisper dictation mic voice speech", only: ["server"] }, // i18n-ignore
   { section: "behavior", label: "Install on this server", group: "Speech to text on this server", words: "whisper dictation install root sudo TASKDESK_DICTATION mic", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Location sharing", words: "location gps where am i place position phone city map travel privacy" }, // i18n-ignore
+  { section: "behavior", label: "Last shared", group: "Location sharing", words: "location position place age" }, // i18n-ignore
   { section: "behavior", label: "Show Bots", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
