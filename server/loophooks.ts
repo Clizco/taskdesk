@@ -4,7 +4,8 @@
 // same commands the same way: the call as JSON on stdin, exit 2 (or a JSON "deny"/"block" answer) refuses it with the
 // hook's text. On top, a Bot's level is always checked in process (`levelBlock`, the rule merge-needs-green runs as a
 // hook), so a Bot below level 2 or 3 never merges or deploys, also without the team profile. And on a server the
-// heavy-job slots wrap a heavy Bash command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
+// heavy-job slots wrap a heavy Bash command (heavy.ts), as for Claude Code. With the person's Approve outgoing messages
+// on, a message to other people waits for their approval on the phone (`gate`, outgoingreq.ts). Tests: agentloop.test.ts.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -96,7 +97,7 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
  * first refusal wins), then `rewrite` (the heavy-job slots) for what may run. `tool` is the name Claude Code would
  * see (Bash, Edit, mcp__server__tool).
  */
-export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
+export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; gate?: (tool: string, input: Record<string, unknown>) => Promise<string | null>; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
   return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {
     const call = { tool_name: tool, tool_input: input, cwd: o.cwd };
@@ -107,6 +108,9 @@ export function loopGuard(o: { cwd: string; env: Record<string, string>; session
       const why = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, o);
       if (why) return { block: why };
     }
+    // Approve outgoing messages (outgoingreq.ts): a message to other people waits for the person's approval.
+    const held = await o.gate?.(tool, input);
+    if (held) return { block: held };
     const next = o.rewrite?.(tool, input);
     return next ? { input: next } : null;
   };

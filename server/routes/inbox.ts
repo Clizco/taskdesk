@@ -31,6 +31,7 @@
 //   POST   /api/inbox/threads/:id/research     research and draft now
 //   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
 //   DELETE /api/inbox/threads/:id
+import { presendOutgoing } from '../outgoingreq.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
@@ -385,7 +386,10 @@ export function register(router: Router) {
             await mirror(person, was, after);
             return json(res, 200, after);
           }
-          await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
+          const sentBy = await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
+          // The person's Send is their approval of this text: with Approve outgoing messages on, the agent's call that
+          // sends exactly it needs no second Face ID (outgoingreq.ts).
+          presendOutgoing(sentBy, thread.draft!.text);
           return json(res, 200, findThread(person, id) ?? thread);
         }
         if (parts[4] === 'sent' && method === 'POST') {

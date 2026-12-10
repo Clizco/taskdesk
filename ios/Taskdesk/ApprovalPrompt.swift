@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// The approval popup, like a bank app's TAN approval: every request that waits for Face ID (a protected connector,
-/// a website login, a card payment, a change in 1Password, an SMS code, your Mac) pops up over whatever is on screen,
+/// a website login, a card payment, a change in 1Password, an SMS code, an outgoing message, your Mac) pops up over whatever is on screen,
 /// one at a time, with what it is, who asks and why, and two big buttons: Approve with Face ID and Deny. It opens
 /// from the request's push, when the app comes to the front, and while the app is open. "Later" hides that request
 /// here; it stays on Settings › Protected / Your Mac until it is decided or runs out. The decisions run the same code
@@ -27,7 +27,7 @@ final class ApprovalCenter: ObservableObject {
     /// Polls while the app is in front, so a request also pops up without its push (push off, or no push key).
     func start() {
         #if DEBUG
-        // Simulator shots: `-demoApproval login|card|mac|sms|connector` shows that request with demo data.
+        // Simulator shots: `-demoApproval login|card|mac|sms|outgoing|connector` shows that request with demo data.
         if let k = UserDefaults.standard.string(forKey: "demoApproval") {
             items = Self.demo(k)
             update()
@@ -60,6 +60,7 @@ final class ApprovalCenter: ObservableObject {
         if let logins { for g in logins.grants where g.state == "pending" { list.append(.login(g, logins)) } }
         if let page { for g in page.grants where g.state == "pending" { list.append(.connector(g, page)) } }
         for r in page?.sms ?? [] where r.state == "pending" { list.append(.sms(r)) }
+        for r in page?.outgoing ?? [] where r.state == "pending" { list.append(.outgoing(r)) }
         if force { later.removeAll() }
         later.formIntersection(list.map(\.id))
         // A request on screen keeps its object while the person looks at it (only its decided state ends it).
@@ -126,7 +127,7 @@ final class ApprovalCenter: ObservableObject {
                 result = (r.id, (false, e.localizedDescription), false, nil)
                 update()
             }
-        case .sms, .mac:
+        case .sms, .mac, .outgoing:
             later.remove(a.id)
             result = nil
             await refresh(force: true)
@@ -180,6 +181,9 @@ extension ApprovalCenter {
         case "sms":
             let r: SMSRequest = decode("{\"id\":\"d3\",\"taskId\":\"t\",\"taskTitle\":\"Download the tax certificate\",\"reason\":\"Sign in to the bank to download the 2026 tax certificate\",\"site\":\"bank.example\",\"host\":\"bank.example\",\"from\":\"Bank\",\"state\":\"pending\",\"createdAt\":\(now),\"until\":\(now + 300000)}")
             return [.sms(r)]
+        case "outgoing":
+            let r: OutgoingRequest = decode("{\"id\":\"d7\",\"taskId\":\"t\",\"taskTitle\":\"Answer the landlord\",\"channel\":\"Email (google-private)\",\"tool\":\"mcp__google-private__send_gmail_message\",\"recipients\":[\"landlord@example.com\"],\"subject\":\"Heating\",\"text\":\"Hello, the heating works again. Thanks for the quick help!\",\"state\":\"pending\",\"createdAt\":\(now)}")
+            return [.outgoing(r)]
         case "connector":
             let page: VaultPage = decode(#"{"providers":[],"accounts":[{"id":"a","provider":"google","email":"demo@example.com","connector":"google-private"}],"grants":[{"id":"d4","taskId":"t","taskTitle":"Find the flight booking","account":"a","reason":"Search the mail for the Lufthansa booking of next week","minutes":30,"mode":"read","state":"pending","calls":[]}]}"#)
             return [.connector(page.grants[0], page)]
@@ -199,6 +203,7 @@ enum PendingApproval: Identifiable {
     case login(LoginGrantItem, WebLoginsPage)
     case sms(SMSRequest)
     case mac(MacGrantItem)
+    case outgoing(OutgoingRequest)
 
     var id: String {
         switch self {
@@ -206,6 +211,7 @@ enum PendingApproval: Identifiable {
         case .login(let g, _): return "l:\(g.id)"
         case .sms(let r): return "s:\(r.id)"
         case .mac(let g): return "m:\(g.id)"
+        case .outgoing(let r): return "o:\(r.id)"
         }
     }
 
@@ -216,6 +222,7 @@ enum PendingApproval: Identifiable {
         case .login(let g, _): return "/api/vault/logins/\(g.id)"
         case .sms(let r): return "/api/vault/sms/\(r.id)"
         case .mac(let g): return "/api/vault/mac/\(g.id)"
+        case .outgoing(let r): return "/api/vault/outgoing/\(r.id)"
         }
     }
 }
@@ -247,6 +254,11 @@ struct ApprovalFace {
             return ApprovalFace(symbol: "laptopcomputer", kind: tr("Your computer"), headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), window == 0 ? tr("This step only") : tr("All tasks, {time}", ["time": MacGuardKey.windowText(window)]))],
                                 reason: g.reason, danger: true)
+        case .outgoing(let r):
+            // The exact text in the bubble (scrolls); to whom and over which channel above it.
+            return ApprovalFace(symbol: "paperplane.fill", kind: tr("Outgoing message"), headline: r.to,
+                                rows: [(tr("Channel"), r.channel)] + (r.subject.map { [(tr("Subject"), $0)] } ?? []) + [(tr("Task"), r.taskTitle)],
+                                reason: r.text, danger: true)
         case .sms(let r):
             return ApprovalFace(symbol: "message.fill", kind: tr("SMS code"), headline: r.site,
                                 rows: [(tr("Task"), r.taskTitle)] + (r.from.map { [(tr("SMS from"), $0)] } ?? []),
@@ -476,6 +488,7 @@ struct ApprovalPrompt: View {
         case .login(let g, let page): note = await ApproveActions.login(api: api, g, page)
         case .sms(let r): note = await ApproveActions.sms(api: api, r, code: SMSCode.clean(code), typed: auto?.code != SMSCode.clean(code), sender: auto?.sender)
         case .mac(let g): note = await ApproveActions.mac(api: api, g)
+        case .outgoing(let r): note = await ApproveActions.outgoing(api: api, r)
         }
         // Face ID cancelled: the request stays, nothing happened.
         guard let note else { return }
@@ -495,11 +508,11 @@ extension PendingApproval {
     var isSMS: Bool { if case .sms = self { return true } else { return false } }
     var isConnector: Bool { if case .connector = self { return true } else { return false } }
     /// A failed approval ends a login, card, change or account request on Taskdesk (ApproveActions.failed); an SMS
-    /// code or a Mac request stays open.
+    /// code, a Mac request or an outgoing message stays open.
     var endsOnFailure: Bool {
         switch self {
         case .login, .connector: return true
-        case .sms, .mac: return false
+        case .sms, .mac, .outgoing: return false
         }
     }
     var isMac: Bool { if case .mac = self { return true } else { return false } }

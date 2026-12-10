@@ -98,6 +98,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Scheduled runs decide what needs you", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
   { section: "behavior", label: "Smart order", words: "priority sort needs you order important top rank agent" }, // i18n-ignore
   { section: "behavior", label: "Only my tasks", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
+  { section: "behavior", label: "Outgoing messages" }, // i18n-ignore
+  { section: "behavior", label: "Approve outgoing messages", group: "Outgoing messages", words: "face id approve send email mail slack whatsapp message invite comment confirm before sending phone outbound" }, // i18n-ignore
+  { section: "behavior", label: "No approval needed for", group: "Outgoing messages", words: "exceptions allow list whitelist recipients trusted" }, // i18n-ignore
   { section: "behavior", label: "Open links in", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
   // Notifications
   { section: "general", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore

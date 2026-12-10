@@ -443,5 +443,11 @@
   "Google and Microsoft accounts": "Google- und Microsoft-Konten",
   "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link.": "Der Konnektor hält die Anmeldung des Kontos auf dem Server. Wenn sie abläuft, meldet sich ein Agent erneut an und schickt dir den Link.",
   "Without sign-in": "Ohne Anmeldung",
-  "Run on the server and need no login.": "Laufen auf dem Server und brauchen keinen Login."
+  "Run on the server and need no login.": "Laufen auf dem Server und brauchen keinen Login.",
+  "Unknown recipients": "Unbekannte Empfänger",
+  "Send this message to {to}": "Diese Nachricht an {to} senden",
+  "Approved. The agent sends it now.": "Freigegeben. Der Agent sendet sie jetzt.",
+  "Outgoing message": "Ausgehende Nachricht",
+  "Subject": "Betreff",
+  "Send message?": "Nachricht senden?"
 }

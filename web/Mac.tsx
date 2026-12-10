@@ -98,10 +98,10 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {(p.phoneOnly ?? []).map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            {head(r.id, tr(r.kind === "sms" ? "SMS code?" : "Protected account?"))}
+            {head(r.id, tr(r.kind === "sms" ? "SMS code?" : r.kind === "outgoing" ? "Send message?" : "Protected account?"))}
             {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
-          <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : "Only your phone can approve this: the sign-in lives there.")}</span>
+          <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : r.kind === "outgoing" ? "Approve or deny this message with Face ID in the phone app (Approve outgoing messages is on)." : "Only your phone can approve this: the sign-in lives there.")}</span>
           <span className="login-request-actions">{phoneButton(r.id)}</span>
           {status(r.id)}
         </div>

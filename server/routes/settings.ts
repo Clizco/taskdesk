@@ -1,4 +1,5 @@
 // The person's settings: name, the welcome tour, keep awake.
+import { cleanAllow } from '../outgoing.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -123,6 +124,13 @@ export function register(router: Router) {
         }
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
         if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
+        // Approve outgoing messages (outgoingreq.ts) and its exception list: each person's own. Anyone may turn it on;
+        // turning it off or changing the list is the person's own click, never an agent's (an agent must not free itself).
+        if ((typeof body.outgoingApproval === 'boolean' || body.outgoingAllow !== undefined) && Object.keys(body).every((k) => k === 'outgoingApproval' || k === 'outgoingAllow')) {
+          const loosens = body.outgoingApproval === false || body.outgoingAllow !== undefined;
+          if (loosens && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: 'Only the person turns Approve outgoing messages off or changes its exception list (Settings › Behavior).' });
+          return json(res, 200, saveSettings({ ...(typeof body.outgoingApproval === 'boolean' ? { outgoingApproval: body.outgoingApproval } : {}), ...(body.outgoingAllow !== undefined ? { outgoingAllow: cleanAllow(body.outgoingAllow) } : {}) }));
+        }
         // How the sidebar lists tasks (one list, groups, own folders): each person's own.
         if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         // Which side products show (web/features.ts): each person's own.

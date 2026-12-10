@@ -736,6 +736,13 @@ fun ApprovalPopup(vm: VaultModel) {
                         Text(item.g.reason)
                         Text(tr("{task} · {n} min", "task" to item.g.taskTitle, "n" to item.g.minutes), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
+                    is Pending.Outgoing -> {
+                        Text(tr("To: {to}", "to" to item.r.to), color = p.danger, style = MaterialTheme.typography.labelMedium)
+                        Text(item.r.channel, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                        item.r.subject?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                        Text(item.r.text)
+                        Text(item.r.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    }
                     is Pending.Sms -> {
                         Text(item.r.reason)
                         Text(item.r.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
@@ -770,6 +777,7 @@ fun ApprovalsCard(items: List<Pending>, onShow: (String) -> Unit) {
                     is Pending.Login -> listOfNotNull(if (i.g.kind == "change") i.g.lines?.firstOrNull() else null, i.g.reason).joinToString(" · ")
                     is Pending.Connector -> i.g.reason
                     is Pending.Sms -> i.r.reason
+                    is Pending.Outgoing -> "${i.r.to} · ${i.r.channel}"
                     is Pending.Mac -> i.g.reason
                 }, style = MaterialTheme.typography.bodySmall, maxLines = 3)
                 Button(onClick = { onShow(i.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (i is Pending.Sms) tr("Enter the SMS code") else tr("Approve")) }

@@ -297,6 +297,24 @@ object Approve {
         }
     }
 
+    // Outgoing messages (server/outgoingreq.ts)
+
+    suspend fun outgoing(api: Api, r: OutgoingRequest): Note? {
+        try {
+            Auth.confirm(tr("Send this message to {to}", "to" to r.to), r.channel)
+        } catch (e: Cancelled) {
+            return null
+        } catch (e: Exception) {
+            return Note(false, e.message ?: tr("Failed."))
+        }
+        return try {
+            api.call("/api/vault/outgoing/${r.id}/approve", "POST", emptyMap<String, Any>())
+            Note(true, tr("Approved. The agent sends it now."))
+        } catch (e: Exception) {
+            Note(false, e.message ?: tr("Failed."))
+        }
+    }
+
     // Your computer (server/macguard.ts)
 
     suspend fun mac(api: Api, g: MacGrant, window: Int): Note? = try {

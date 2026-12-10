@@ -1,4 +1,4 @@
-// Approval requests (website logins, cards, 1Password changes, protected connectors, SMS codes, the Mac guard) never
+// Approval requests (website logins, cards, 1Password changes, protected connectors, SMS codes, outgoing messages, the Mac guard) never
 // run out by time: each stays open until the person approves or denies it. They close with their task instead: when
 // it is archived, deleted or handed over to another person (handover.ts), its open requests close, and its website
 // logins, cards, protected-connector accesses and SMS codes end. A Mac guard grant already made stays until its own
@@ -8,12 +8,13 @@ import { getTask, listTasks, onChange, type Task } from './store.ts';
 import { endTaskLogins, openLoginTaskIds } from './sitelogins.ts';
 import { endTaskGrants, openGrantTaskIds } from './vault.ts';
 import { endTaskSms, openSmsTaskIds } from './smscode.ts';
+import { endTaskOutgoing, openOutgoingTaskIds } from './outgoingreq.ts';
 import { closeUnpairedMacRequests, endTaskMacGrants, openMacTaskIds } from './macguard.ts';
 
 /** Closes the task's open requests and ends its approvals; returns how many it closed or ended. */
 export function endTaskApprovals(taskId: string): number {
   let n = 0;
-  for (const end of [endTaskLogins, endTaskGrants, endTaskSms, endTaskMacGrants]) {
+  for (const end of [endTaskLogins, endTaskGrants, endTaskSms, endTaskOutgoing, endTaskMacGrants]) {
     try {
       n += end(taskId);
     } catch (e) {
@@ -54,7 +55,7 @@ export function closeAtStart(): number {
   } catch (e) {
     console.log(`[approvals] Mac requests: ${(e as Error).message}`);
   }
-  const ids = new Set([...openLoginTaskIds(), ...openGrantTaskIds(), ...openSmsTaskIds(), ...openMacTaskIds()]);
+  const ids = new Set([...openLoginTaskIds(), ...openGrantTaskIds(), ...openSmsTaskIds(), ...openOutgoingTaskIds(), ...openMacTaskIds()]);
   for (const id of ids) {
     const t = getTask(id);
     const workflow = t?.workflow?.jobs?.some((j) => !j.paused);

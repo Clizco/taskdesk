@@ -17,6 +17,7 @@ data class VaultPage(
     val grants: List<VaultGrant> = emptyList(),
     val mac: VaultMac? = null,
     val sms: List<SmsRequest> = emptyList(),
+    val outgoing: List<OutgoingRequest> = emptyList(),
     val logins: LoginsPage? = null,
 ) {
     fun name(account: String) = accounts.firstOrNull { it.id == account }?.let { it.connector ?: it.email } ?: tr("Removed connector")
@@ -136,6 +137,24 @@ data class SmsRequest(
     val sender: String? = null,
     val until: Double = 0.0,
 )
+
+/** A message an agent wants to send to other people, held for approval (server/outgoingreq.ts, ios OutgoingApproval.swift). */
+@Serializable
+data class OutgoingRequest(
+    val id: String,
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val channel: String = "",
+    val tool: String = "",
+    val recipients: List<String> = emptyList(),
+    val subject: String? = null,
+    val text: String = "",
+    val state: String = "",
+    val createdAt: Double = 0.0,
+    val decidedAt: Double? = null,
+) {
+    val to: String get() = if (recipients.isEmpty()) tr("Unknown recipients") else recipients.joinToString(", ")
+}
 
 // Website logins (server/sitelogins.ts phoneView, ios WebLogins.swift).
 

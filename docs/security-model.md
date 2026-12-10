@@ -50,6 +50,10 @@ The full threat model is in [logins.md](logins.md).
 
 A protected connector (Google, Microsoft) keeps its sign-in only in your iPhone's Keychain. Every task that wants to use it needs your Face ID approval (read only, or with writing). The approval mints a short-lived access token that stays in the service's memory and is gone at the end of the approval or on a restart. Every call is logged on the phone.
 
+## Outgoing messages (optional)
+
+Off by default. With Settings › Behavior › Approve outgoing messages on, every message an agent sends to other people waits until you approve it with Face ID in the phone app (iPhone or Android; fingerprint or face). The phone shows the recipients, the channel and the exact text. Covered: connector tools that send, reply, forward, post, comment or invite (mail, chat, calendar invitations with guests, comments in issue trackers and docs) the `gh` commands that comment on or open issues and pull requests, and `gh api` writes to them. Drafts, reads and reactions are not held. One approval lets exactly that call (same tool, same input) through once; a denial tells the agent not to send it another way. Recipients on your exception list (addresses, `@domain`, channel ids) need no approval when every address and channel in the whole call is on it; display names never count, and a call Taskdesk cannot read fully (an encoded message, a malformed address) always asks. Your Send in the Inbox counts as the approval of exactly that draft. Anyone may turn it on; only you turn it off or change the list (an agent is refused). It checks tool calls, so a message an agent sends with its own script or `curl` is not seen; keep connectors as the way agents send. Code: `server/outgoing.ts`, `server/outgoingreq.ts`.
+
 ## Sensitive sites
 
 The server browser forgets its cookies and storage for production dashboards (Cloudflare, Stripe, cloud providers, Tailscale, admin consoles; the list is in `<data>/browser/sensitive-sites.json`) at the end of each agent turn and after 30 minutes without a tab on the site. A sign-in there never outlives the task that needed it.

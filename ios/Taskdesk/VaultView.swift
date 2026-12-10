@@ -364,6 +364,8 @@ struct VaultPage: Codable {
     var mac: VaultMac?
     /// SMS code requests (SMSCodes.swift); nil from a Taskdesk before them.
     var sms: [SMSRequest]?
+    /// Outgoing messages held for approval (OutgoingApproval.swift); nil from a Taskdesk before them.
+    var outgoing: [OutgoingRequest]?
     func name(_ account: String) -> String { accounts.first { $0.id == account }.map { $0.connector ?? $0.email } ?? tr("Removed connector") }
 }
 

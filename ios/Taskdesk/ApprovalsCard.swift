@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A task's open approvals (1Password logins, cards and changes, protected accounts, SMS codes), as a card between the
+/// A task's open approvals (1Password logins, cards and changes, protected accounts, SMS codes, outgoing messages), as a card between the
 /// chat and the reply box. Its button opens the approval popup (ApprovalPrompt.swift) with that request in front. The same as the web's in-chat card
 /// (web/Mac.tsx SiteLoginRequests with a taskId).
 struct ApprovalsCard: View {
@@ -24,7 +24,7 @@ struct ApprovalsCard: View {
                     Text(i.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     Button {
                         // The approval popup (ApprovalPrompt.swift) with this request in front, also after Later.
-                        Task { await ApprovalCenter.shared.show((i.kind == "sms" ? "s:" : i.kind == "protected" ? "c:" : "l:") + i.id) }
+                        Task { await ApprovalCenter.shared.show((i.kind == "sms" ? "s:" : i.kind == "protected" ? "c:" : i.kind == "outgoing" ? "o:" : "l:") + i.id) }
                     } label: {
                         Label(i.kind == "sms" ? tr("Enter the SMS code") : tr("Approve with {biometry}", ["biometry": Biometry.name]), systemImage: i.kind == "sms" ? "message" : "faceid").frame(maxWidth: .infinity)
                     }
@@ -63,6 +63,10 @@ struct ApprovalsCard: View {
         }
         for g in (o["grants"] as? [[String: Any]] ?? []) where pending(g) {
             out.append(Item(id: g["id"] as? String ?? "", kind: "protected", title: tr("Protected account?"), detail: g["reason"] as? String ?? ""))
+        }
+        for r in (o["outgoing"] as? [[String: Any]] ?? []) where pending(r) {
+            let to = (r["recipients"] as? [String] ?? []).joined(separator: ", ")
+            out.append(Item(id: r["id"] as? String ?? "", kind: "outgoing", title: tr("Send message?"), detail: "\(to) · \(r["channel"] as? String ?? "")"))
         }
         for r in (o["sms"] as? [[String: Any]] ?? []) where pending(r) {
             out.append(Item(id: r["id"] as? String ?? "", kind: "sms", title: tr("SMS code for {site}?", ["site": r["site"] as? String ?? ""]), detail: r["reason"] as? String ?? ""))

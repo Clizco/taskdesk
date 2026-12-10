@@ -33,18 +33,21 @@ sealed class Pending(val id: String, val taskId: String?) {
     class Login(val g: LoginGrant, val page: LoginsPage) : Pending("l:" + g.id, g.taskId)
     class Connector(val g: VaultGrant, val page: VaultPage) : Pending("c:" + g.id, g.taskId)
     class Sms(val r: SmsRequest) : Pending("s:" + r.id, r.taskId)
+    class Outgoing(val r: OutgoingRequest) : Pending("o:" + r.id, r.taskId)
 
     val path: String get() = when (this) {
         is Mac -> "/api/vault/mac/${g.id}"
         is Login -> "/api/vault/logins/${g.id}"
         is Connector -> "/api/vault/grants/${g.id}"
         is Sms -> "/api/vault/sms/${r.id}"
+        is Outgoing -> "/api/vault/outgoing/${r.id}"
     }
     val title: String get() = when (this) {
         is Mac -> tr("Your computer?")
         is Login -> when (g.kind) { "change" -> tr("Change in 1Password?"); "card" -> tr("Pay on {sites}?", "sites" to g.sites.joinToString(", ")); else -> tr("Login for {sites}?", "sites" to g.sites.joinToString(", ")) }
         is Connector -> tr("Protected account?")
         is Sms -> tr("SMS code for {site}?", "site" to r.site)
+        is Outgoing -> tr("Send message?")
     }
 }
 
@@ -141,6 +144,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             p.grants.filter { g -> g.state == "pending" && p.accounts.any { it.id == g.account && hasSignIn(it) } }
                 .forEach { add(Pending.Connector(it, p)) }
             p.sms.filter { it.state == "pending" }.forEach { add(Pending.Sms(it)) }
+            p.outgoing.filter { it.state == "pending" }.forEach { add(Pending.Outgoing(it)) }
         }
     }
 
@@ -176,6 +180,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                     is Pending.Login -> Approve.login(a, app, item.g, item.page)
                     is Pending.Connector -> Approve.connector(a, app, item.g, item.page)
                     is Pending.Sms -> Approve.sms(a, item.r, SmsCode.clean(code.orEmpty()), typed, sender)
+                    is Pending.Outgoing -> Approve.outgoing(a, item.r)
                 }
                 finish(item.id, n)
             } finally { busy.value = null }

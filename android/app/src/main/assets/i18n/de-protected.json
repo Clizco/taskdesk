@@ -654,5 +654,10 @@
   "Server, desktop app and phone app belong on the same channel. Only an admin can switch the server and the desktop app.": "Server, Desktop-App und Handy-App gehören auf denselben Kanal. Nur ein Admin kann den Server und die Desktop-App umstellen.",
   "Not on the server's channel": "Nicht auf dem Kanal des Servers",
   "Show the whole card": "Ganze Karte zeigen",
-  "Shows the whole card": "Zeigt die ganze Karte"
+  "Shows the whole card": "Zeigt die ganze Karte",
+  "Send message?": "Nachricht senden?",
+  "Unknown recipients": "Unbekannte Empfänger",
+  "Send this message to {to}": "Diese Nachricht an {to} senden",
+  "Approved. The agent sends it now.": "Freigegeben. Der Agent sendet sie jetzt.",
+  "To: {to}": "An: {to}"
 }

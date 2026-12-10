@@ -31,6 +31,7 @@ import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
+import { denyOutgoing, getOutgoing, onOutgoingChange, outgoingView } from '../outgoingreq.ts';
 import { notifyVault } from '../push.ts';
 import { broadcast } from '../store.ts';
 
@@ -49,6 +50,9 @@ const phoneOnly = (p: string) => [
   ...smsView(p)
     .filter((r) => r.state === 'pending')
     .map((r) => ({ id: r.id, kind: 'sms' as const, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, what: `SMS code for ${r.site}`, createdAt: r.createdAt })),
+  ...outgoingView(p)
+    .filter((r) => r.state === 'pending')
+    .map((r) => ({ id: r.id, kind: 'outgoing' as const, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.subject ?? r.text.slice(0, 160), what: `${r.channel} to ${r.recipients.join(', ') || 'unknown recipients'}`, createdAt: r.createdAt })),
 ];
 /** The app reloads its website-logins card. */
 const changed = (p: string) => broadcast({ type: 'site-logins', ...(p ? { person: p } : {}) });
@@ -58,6 +62,7 @@ onLoginGrantChange((g, change) => {
 });
 onVaultGrantChange((g) => changed(g.person));
 onSmsChange((r) => changed(r.person));
+onOutgoingChange((r) => changed(r.person));
 import { fromThisMachine } from '../identity.ts';
 
 /** The person a request acts for (the person, or their own agent), or null. */
@@ -164,6 +169,7 @@ export function register(router: Router) {
         if (getLoginGrant(id)) denyLogin(p, id, 'mac');
         else if (getVaultGrant(id)) denyVault(p, id);
         else if (getSms(id)) denySms(p, id);
+        else if (getOutgoing(id)) denyOutgoing(p, id);
         else return json(res, 404, { error: 'No such open request.' });
         changed(p);
         return json(res, 200, { ok: true });
@@ -174,10 +180,11 @@ export function register(router: Router) {
         const g = getLoginGrant(id);
         const v = g ? undefined : getVaultGrant(id);
         const r = g || v ? undefined : getSms(id);
-        const it = g ?? v ?? r;
+        const o = g || v || r ? undefined : getOutgoing(id);
+        const it = g ?? v ?? r ?? o;
         if (!it || it.person !== p || it.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
-        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Protected account access?' : 'SMS code?';
-        const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${it.reason}`.slice(0, 220), it.id);
+        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Protected account access?' : r ? 'SMS code?' : 'Send message?';
+        const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${o ? `${o.channel} to ${o.recipients.join(', ')}` : (it as { reason: string }).reason}`.slice(0, 220), it.id);
         return json(res, 200, { ok: sent > 0, sent });
       }
     } catch (e) {

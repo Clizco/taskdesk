@@ -48,6 +48,7 @@ import { notifyVault } from './push.ts';
 import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
 import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
+import { getOutgoing, onOutgoingChange, outgoingSeen } from './outgoingreq.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
 
@@ -1419,6 +1420,31 @@ onSmsChange((r, change) => {
   if (smsWaited(r.id)) return;
   if (r.state === 'approved') void send(r.taskId, `[Taskdesk: ${name} sent the SMS code for ${r.site}. Call sms_code again now (the code page open); it holds for 5 minutes.]`, 'continue', 'system');
   else if (r.state === 'denied') void send(r.taskId, `[Taskdesk: ${name} denied the SMS code for ${r.site}. Do not try another way to get it.]`, 'continue', 'system');
+});
+
+// ---------- Outgoing messages held for the person's approval (outgoing.ts, outgoingreq.ts) ----------
+
+onOutgoingChange((r, change) => {
+  const task = getTask(r.taskId);
+  if (!task) return;
+  const name = ownerName(task);
+  const to = r.recipients.join(', ') || 'unknown recipients';
+  if (change === 'requested') {
+    activity(r.taskId, 'access', `Held for approval: ${r.channel} to ${to}`);
+    // A moment later, so a request the open phone app answers at once does not push.
+    const t = setTimeout(() => {
+      if (getOutgoing(r.id)?.state !== 'pending') return;
+      void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, 'Send message?', `${r.channel} to ${to}: ${r.subject ?? r.text}`.slice(0, 220), r.id).then((k) => console.log(`[outgoing] ${r.id}: request pushed to ${k} phone(s)`));
+    }, 1_500);
+    t.unref?.();
+    return;
+  }
+  if (change === 'used') return;
+  activity(r.taskId, 'access', r.state === 'approved' ? `Message approved: ${r.channel} to ${to}` : r.state === 'denied' ? `Message denied: ${r.channel} to ${to}` : r.endedBy === 'task' ? `Message request closed with the task: ${r.channel} to ${to}` : `Message request closed: too many open requests of this task`);
+  // The held call that still waits sees the decision itself.
+  if (outgoingSeen(r.id)) return;
+  if (r.state === 'approved') void send(r.taskId, `[Taskdesk: ${name} approved your message (${r.channel} to ${to}). Make the same call again now with exactly the same input; the approval holds for that one call.]`, 'continue', 'system');
+  else if (r.state === 'denied') void send(r.taskId, `[Taskdesk: ${name} denied your message (${r.channel} to ${to}). Do not send it, also not another way.]`, 'continue', 'system');
 });
 
 /** `sms_code`: server mode, with a paired iPhone to approve on. */

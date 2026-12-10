@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
-import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type HookCallbackMatcher, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
@@ -36,6 +36,7 @@ import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
+import { gateOutgoing } from './outgoingreq.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
@@ -849,14 +850,50 @@ export function stepListNote(taskId: string): string {
   return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open, plan.length)}` : STEP_LIST_NOTE;
 }
 
-/** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
- *  and, for a session on this server, the heavy-job slots (heavy.ts). */
+/** Approve outgoing messages (outgoingreq.ts): the check for one call of the task's agent; a refusal's text, or null
+ *  when it may run. Reads the owner's setting at each call, so turning it on holds the next message of every task. */
+export async function outgoingGate(task: Task, tool: string, input: unknown, signal?: AbortSignal): Promise<string | null> {
+  try {
+    // The task's person (multiplayer), like the other approvals; '' alone.
+    const person = isMultiplayer() ? (task.owner ?? '') : '';
+    const s = getSettings(person || null);
+    if (!s.outgoingApproval) return null;
+    const now = getTask(task.id) ?? task;
+    const g = await gateOutgoing({ person, taskId: task.id, taskTitle: now.title ?? '', name: ownerName(task), on: true, allow: s.outgoingAllow, tool, input, signal });
+    return g.allow ? null : g.reason;
+  } catch (e) {
+    // A broken check (a removed person, a bad file) never stops every tool call.
+    console.log(`[outgoing] ${task.id}: ${(e as Error).message}`);
+    return null;
+  }
+}
+/** Seconds Claude Code waits for that hook (it waits up to WAIT_MS for the person). */
+const OUTGOING_HOOK_TIMEOUT_S = 120;
+function outgoingHooks(task: Task): HookCallbackMatcher[] {
+  return [
+    {
+      timeout: OUTGOING_HOOK_TIMEOUT_S,
+      hooks: [
+        async (h, _id, { signal }) => {
+          const x = h as { tool_name?: string; tool_input?: unknown };
+          if (!x.tool_name || x.tool_name.startsWith('mcp__taskdesk__')) return {};
+          const held = await outgoingGate(task, x.tool_name, x.tool_input, signal);
+          return held ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: held } } : {};
+        },
+      ],
+    },
+  ];
+}
+
+/** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list),
+ *  the check of outgoing messages (every session; it does nothing while the person's setting is off) and, for a
+ *  session on this server, the heavy-job slots (heavy.ts). */
 function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks'] | undefined {
   const chat = chatHooks(task, fresh);
   const heavy = here && heavyOn() ? heavyHooks() : null;
   const steps = isChat(task) || task.incognito ? null : stepListHooks(task.id);
-  if (!heavy && !steps) return chat;
-  return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
+  const pre = [...outgoingHooks(task), ...(heavy ?? [])];
+  return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), PreToolUse: pre };
 }
 
 function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: string | null }) {
@@ -2351,7 +2388,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       signal: run.abort.signal,
       // The checks Claude Code runs before a tool call: the person's and the project's PreToolUse hooks, the Bot's level,
       // and on a server the heavy-job slots (loophooks.ts).
-      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined }),
+      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined, gate: (tool, input) => (tool.startsWith('mcp__taskdesk__') ? Promise.resolve(null) : outgoingGate(task, tool, input, run.abort.signal)) }),
       contextWindow: window,
       onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
       onTool: (id, display, input, result) => {

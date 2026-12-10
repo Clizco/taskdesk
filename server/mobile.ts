@@ -34,6 +34,7 @@ import { macSignedKey, failLogin, retryLogin, approveLogin, checkFreeToken, chec
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { shareToPhone } from './computerkey.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
+import { approveOutgoing, denyOutgoing, outgoingView } from './outgoingreq.ts';
 import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
@@ -374,7 +375,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const g = macGuardShown(ctx.person);
       const queued = unpairQueued(ctx.person);
       const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
-      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
+      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], outgoing: outgoingView(person), mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
     }
     // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
@@ -428,6 +429,13 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     if (parts[2] === 'sms' && parts.length === 5) {
       if (parts[4] === 'approve') return json(res, 200, { request: approveSms(person, parts[3], { code: body.code, sender: body.sender, via: body.via }) });
       if (parts[4] === 'deny') return json(res, 200, { request: denySms(person, parts[3]) });
+      return json(res, 404, { error: 'Not found' });
+    }
+    // Outgoing messages (outgoingreq.ts): the person approved the exact message with Face ID on the phone; only here,
+    // never in the app's API, so an agent cannot approve its own message.
+    if (parts[2] === 'outgoing' && parts.length === 5) {
+      if (parts[4] === 'approve') return json(res, 200, { request: approveOutgoing(person, parts[3]) });
+      if (parts[4] === 'deny') return json(res, 200, { request: denyOutgoing(person, parts[3]) });
       return json(res, 404, { error: 'Not found' });
     }
     // Website logins (sitelogins.ts): the phone's key for the sealed tokens, and the decisions on login requests (the

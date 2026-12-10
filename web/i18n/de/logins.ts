@@ -405,6 +405,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Sent to your computer: the unlock dialog opens there in a moment.': 'An deinen Computer gesendet: Der Entsperr-Dialog öffnet sich dort gleich.',
   'Your computer is not connected or cannot approve this: use the phone.': 'Dein Computer ist nicht verbunden oder kann das nicht freigeben: Nimm das Handy.',
   'SMS code?': 'SMS-Code?',
+  'Send message?': 'Nachricht senden?',
+  'Approve or deny this message with Face ID in the phone app (Approve outgoing messages is on).': 'Gib diese Nachricht in der Handy-App mit Face ID frei oder lehne sie ab (Ausgehende Nachrichten freigeben ist an).',
   'Protected account?': 'Geschütztes Konto?',
   'Only your phone can approve this: the code arrives there.': 'Nur dein Handy kann das freigeben: Der Code kommt dort an.',
   'Only your phone can approve this: the sign-in lives there.': 'Nur dein Handy kann das freigeben: Die Anmeldung liegt dort.',
