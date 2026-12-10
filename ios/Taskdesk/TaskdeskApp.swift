@@ -66,6 +66,8 @@ struct TaskdeskApp: App {
                         ApprovalCenter.shared.start()
                     }
                     LiveText.removeOldModel()
+                    // Location sharing follows the server's state; standard updates only while the app is in front.
+                    LocationShare.shared.setForeground(true)
                     #if DEBUG
                     Dictation.runDemoIfRequested()
                     #endif
@@ -74,6 +76,8 @@ struct TaskdeskApp: App {
                     ApprovalCenter.shared.stop()
                     // The Taskdesk network's node ends in the background (the next request starts it again).
                     if p == .background { MeshNet.stop() }
+                    // Location sharing: standard updates stop; significant changes go on in mode "background".
+                    if p == .background { LocationShare.shared.setForeground(false) }
                 }
             }
         }

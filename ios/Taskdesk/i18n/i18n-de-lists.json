@@ -346,5 +346,20 @@
  "{n} need you": "{n} brauchen dich",
  "{n} of {total}": "{n} von {total}",
  "{time} before": "{time} vorher",
- "No model": "Kein Modell"
+ "No model": "Kein Modell",
+ "Location": "Standort",
+ "Location sharing": "Standortfreigabe",
+ "While the app is open": "Während die App offen ist",
+ "Also in the background": "Auch im Hintergrund",
+ "Precision": "Genauigkeit",
+ "City level": "Auf Stadtebene",
+ "Exact": "Genau",
+ "Location access for Taskdesk is off in iOS Settings.": "Der Standortzugriff für Taskdesk ist in den iOS-Einstellungen aus.",
+ "In the background only with location access “Always”: change it in iOS Settings.": "Im Hintergrund nur mit Standortzugriff „Immer“: Ändere das in den iOS-Einstellungen.",
+ "a position": "ein Standort",
+ "Last shared: {place} · {age}": "Zuletzt geteilt: {place} · {age}",
+ "Nothing shared yet": "Noch nichts geteilt",
+ "Only the latest position is kept, only your own agents read it.": "Nur der letzte Standort wird gespeichert, nur deine eigenen Agenten lesen ihn.",
+ "just now": "gerade eben",
+ "{n} min ago": "vor {n} Min."
 }

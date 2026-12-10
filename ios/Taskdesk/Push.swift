@@ -303,6 +303,9 @@ extension Push: UNUserNotificationCenterDelegate {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = Push.shared
+        // Location sharing in the background: iOS starts the app again for a significant change; monitoring must
+        // start again at once for the event to arrive (LocationShare.swift).
+        LocationShare.shared.launched()
         return true
     }
 

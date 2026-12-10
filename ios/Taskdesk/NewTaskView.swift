@@ -527,6 +527,7 @@ struct BehaviorView: View {
                 }
             }
             if store.me != nil { BugOffersSection() }
+            LocationSection()
             Section {
                 Picker(tr("Open links"), selection: $linksInApp) {
                     Text(tr("In your browser")).tag(false)
@@ -543,6 +544,8 @@ struct BehaviorView: View {
         }
         .navigationTitle(tr("Behavior"))
         .navigationBarTitleDisplayMode(.inline)
+        // Location sharing: the server's state (an agent's card may have turned it on), and whether it has it at all.
+        .task { await LocationShare.shared.sync() }
     }
 
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
