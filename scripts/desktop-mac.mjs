@@ -11,7 +11,9 @@
 //     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net, taskdesk-fn and
 //                                                    taskdesk-allow (the drag helper next to System Settings)
 //     Contents/Resources/service/                  the service: server, web UI, kit, node_modules, Node
-//                                                    (bin/taskdesk-guard, bin/taskdesk-logins: the Touch ID helpers)
+//                                                    (bin/taskdesk-guard and bin/TaskdeskLogins.app: the Touch ID
+//                                                    helpers; the logins one is a bundle so mac-sign.mjs can give it
+//                                                    its provisioning profile and keychain group)
 //
 // Electron's build for the arch comes from GitHub releases, checked against Electron's own checksums.json. Universal:
 // both are merged file by file: the same file stays, two Mach-O files become one with lipo, a file only one of them has
@@ -200,6 +202,29 @@ function lipoJoin(parts, out) {
 }
 
 /** A Swift helper of native/ for the arches of `cpus`; false when swiftc is missing (Xcode's command line tools). */
+/** The website logins helper as a small app bundle (docs/logins.md, "Bound to the signed helper"): only a bundle carries
+ *  the provisioning profile that grants its keychain group (scripts/mac-sign.mjs puts it in and signs it). */
+export const LOGINS_BUNDLE = 'TaskdeskLogins.app';
+export const LOGINS_ID = 'dev.taskdesk.app.logins';
+export function loginsInfoPlist(version) {
+  const v = String(version).replace(/[^0-9A-Za-z.+-]/g, '');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>${LOGINS_ID}</string>
+  <key>CFBundleName</key><string>Taskdesk Logins</string>
+  <key>CFBundleExecutable</key><string>taskdesk-logins</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${v}</string>
+  <key>CFBundleVersion</key><string>${v}</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSUIElement</key><true/>
+</dict>
+</plist>
+`;
+}
+
 function swiftBuild(src, out, cpus, log) {
   if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
     log(`No swiftc: ${path.basename(out)} is not in this build.`);
@@ -286,7 +311,9 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
       },
     });
     swiftBuild(path.join(root, 'native', 'macguard.swift'), path.join(service, 'bin', 'taskdesk-guard'), cpus, log);
-    swiftBuild(path.join(root, 'native', 'loginskey.swift'), path.join(service, 'bin', 'taskdesk-logins'), cpus, log);
+    if (swiftBuild(path.join(root, 'native', 'loginskey.swift'), path.join(service, 'bin', LOGINS_BUNDLE, 'Contents', 'MacOS', 'taskdesk-logins'), cpus, log)) {
+      fs.writeFileSync(path.join(service, 'bin', LOGINS_BUNDLE, 'Contents', 'Info.plist'), loginsInfoPlist(version));
+    }
 
     // 5. Ad hoc signature: an Apple silicon Mac starts no unsigned code. scripts/mac-sign.mjs signs it for real.
     run('codesign', ['--force', '--deep', '--sign', '-', app]);

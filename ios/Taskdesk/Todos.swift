@@ -8,6 +8,9 @@ enum TodoRules {
     static let steps: [(min: Int, label: String)] = [(15, "15 min"), (60, "1 hour"), (180, "3 hours"), (1440, "1 day"), (2880, "2 days"), (10080, "1 week")]
     enum Tone { case overdue, today, soon, later }
     static let buckets = ["Overdue", "Today", "Next 7 days", "Later", "No date"]
+    /// The other grouping, by priority (web/todos.ts PRIO_BUCKETS): urgent first, none last.
+    static let prioBuckets = ["Urgent", "High", "Medium", "Low", "No priority"]
+    static func prioBucket(_ p: Int) -> String { (1...4).contains(p) ? prioBuckets[p - 1] : "No priority" }
 
     static func parts(_ due: String) -> DateComponents? {
         let p = due.split(separator: "T")
@@ -83,12 +86,14 @@ struct TodoEntry: Identifiable, Equatable {
     var index: Int?
     /// The task an agent does it in ("Let an agent do it").
     var agentTask: String? = nil
+    /// 0 none, 1 urgent … 4 low (own to-dos; a done card's have none).
+    var priority: Int = 0
 }
 
 extension Store {
     /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
     var todoEntries: [TodoEntry] {
-        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask) }
+        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask, priority: $0.priority ?? 0) }
         for t in tasks where !isTeammates(t) {
             for td in t.openTodos ?? [] {
                 out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i, agentTask: td.agentTask))
@@ -412,7 +417,7 @@ struct TodoRowView: View {
                 Text(entry.text).font(.body).foregroundStyle(done ? Palette.inkFaint : Palette.ink).strikethrough(done).multilineTextAlignment(.leading)
                 let due = entry.due.map { TodoRules.label($0) }
                 let agentLine = agent != nil && !done ? (agent?.status == "archived" ? tr("Agent finished") : tr("Agent on it")) : nil
-                if due != nil || group != nil || agentLine != nil || (entry.task != nil && entry.own == nil) {
+                if due != nil || group != nil || agentLine != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
                     HStack(spacing: 8) {
                         if let due, !done {
                             HStack(spacing: 3) {
@@ -420,6 +425,15 @@ struct TodoRowView: View {
                                 if !entry.remind.isEmpty { Image(systemName: "bell").font(.caption2) }
                             }
                             .foregroundStyle(TodoRules.color(due.tone))
+                        }
+                        // The priority, like the To-dos page's rows (urgent spelled out in red).
+                        if entry.priority > 0 && !done {
+                            HStack(spacing: 3) {
+                                Image(systemName: IssueRules.priorityIcon(entry.priority))
+                                if entry.priority == 1 { Text(tr("Urgent")).fontWeight(.medium) }
+                            }
+                            .foregroundStyle(entry.priority == 1 ? Palette.danger : Palette.inkMuted)
+                            .accessibilityLabel(tr(IssueRules.priorities[entry.priority]))
                         }
                         if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
                         if let agentLine { Text(agentLine).fontWeight(.medium).foregroundStyle(Palette.inkMuted) }

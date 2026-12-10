@@ -485,7 +485,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; loginsKey?: string | null; macNonce?: string };
+type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -815,6 +815,8 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         // Pairing (v2): the Mac's logins key and its nonce (macguardmac.ts pairBegin); without them the pairing cannot start.
         ...(typeof r.loginsKey === 'string' && r.loginsKey.length < 200 ? { loginsKey: r.loginsKey } : r.loginsKey === null ? { loginsKey: null } : {}),
         ...(typeof r.macNonce === 'string' && r.macNonce.length < 100 ? { macNonce: r.macNonce } : {}),
+        // Linking (loginsmac.ts shareHere): the vaults this computer sealed to the phone (checked again where they land).
+        ...((m as { boxes?: unknown }).boxes && typeof (m as { boxes?: unknown }).boxes === 'object' ? { boxes: (m as { boxes: Record<string, unknown> }).boxes } : {}),
       });
       changed(person);
       return;

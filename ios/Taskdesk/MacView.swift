@@ -348,7 +348,16 @@ struct MacView: View {
                 token = ""
                 sealed[slug] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
             }
-            _ = try await api.send("/api/vault/logins/mac/approve", method: "POST", body: ["publicKey": macKey, "text": text, "signature": signature, "sealed": sealed], timeout: 20)
+            // Linking: this iPhone's own vaults go to the computer too (its keep copies), so both show the same vaults.
+            var keep: [String: Any] = [:]
+            for (slug, box) in page.macKeep ?? [:] {
+                guard let box, box.kid == LoginsKey.existing().map(LoginsKey.code) else { continue }
+                var token = try LoginsKey.open(box, .keep, person: page.person, vault: slug, context: ctx)
+                let s = try LoginsKey.seal(token, to: macKey, .keep, person: page.person, vault: slug)
+                token = ""
+                keep[slug] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
+            }
+            _ = try await api.send("/api/vault/logins/mac/approve", method: "POST", body: ["publicKey": macKey, "text": text, "signature": signature, "sealed": sealed, "keep": keep], timeout: 20)
             note = (true, tr("Website logins on request can now be approved on your computer with Touch ID too."))
         } catch { note = (false, error.localizedDescription) }
         await load()

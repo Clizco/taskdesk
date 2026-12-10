@@ -512,6 +512,32 @@ if [ "${TASKDESK_SOCKETS:-1}" != 0 ]; then
     fi
   done
 fi
+# Small Go programs of native/go (the session relay, the connectors' exec helper), built with the exact Go of
+# mesh/go.mod (downloaded once, checked against its SHA-256 in scripts/mesh-go.sh) and swapped in by a rename, so a
+# running copy is never written over. A failed build only warns: the wrapper and the kit then use their Node versions.
+native_install() {
+  local name=$1 cache=/var/cache/taskdesk-go tmp
+  if [ -z "${NATIVE_GO:-}" ]; then
+    NATIVE_GO=$( (ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
+  fi
+  [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
+  tmp=$(mktemp /usr/local/libexec/.$name.XXXXXX) log=$(mktemp)
+  if (cd "$APP/native/go" && GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=readonly GOCACHE="$cache/build" GOPATH="$cache/gopath" CGO_ENABLED=0 \
+      "$NATIVE_GO" build -trimpath -buildvcs=false -ldflags='-s -w' -o "$tmp" "./cmd/$name") >"$log" 2>&1; then
+    if cmp -s "$tmp" "/usr/local/libexec/$name"; then rm -f "$tmp"; ok "/usr/local/libexec/$name (Go, unchanged)"
+    elif chown root:root "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go)"
+    else rm -f "$tmp"; warn "could not install $name"; fi
+  else
+    rm -f "$tmp"; tail -n 5 "$log" >&2
+    if [ -x "/usr/local/libexec/$name" ]; then warn "could not build $name: the one built before stays in use"
+    else warn "could not build $name: the Node version stays in use"; fi
+  fi
+  rm -f "$log"
+}
+install -d -m 0755 /usr/local/libexec
+# `taskdesk run` hands each local connector over to it, so no Node process stays in front of the server (kit/lib/connectors.mjs).
+native_install taskdesk-exec
+
 SOCKCONF="$(dirname "$DROPIN")/socket.conf"
 MP="${TASKDESK_MULTIPLAYER:-}"
 if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
@@ -520,6 +546,8 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   install -m 0755 -o root -g root "$APP/deploy/taskdesk-as" /usr/local/libexec/taskdesk-as
   # The relay that keeps a session alive while the service restarts (a deploy); the wrapper runs it as the person.
   install -m 0755 -o root -g root "$APP/deploy/taskdesk-relay.mjs" /usr/local/libexec/taskdesk-relay.mjs
+  # The same relay in Go (the wrapper prefers it: a few MB per session instead of ~110 MB of Node).
+  native_install taskdesk-relay
   install -m 0755 -o root -g root "$APP/deploy/security-shim" /usr/local/bin/security
   visudo -cqf "$APP/deploy/sudoers-taskdesk-as" || fail "deploy/sudoers-taskdesk-as does not pass visudo"
   install -m 0440 -o root -g root "$APP/deploy/sudoers-taskdesk-as" /etc/sudoers.d/taskdesk-as

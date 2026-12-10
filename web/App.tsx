@@ -65,6 +65,8 @@ import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
 import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
+import { triggerDetail } from "./modeloptions.ts";
+import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
@@ -104,12 +106,12 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { WHO } from "./issues.ts";
+import { ORDERINGS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
+import { IssuesPage, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -183,7 +185,7 @@ const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 // Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
-type ServerApp = { changeServer?: () => Promise<boolean> };
+type ServerApp = { changeServer?: () => Promise<boolean>; openCreateServer?: (preset: { provider?: string; size?: string }) => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
@@ -304,6 +306,17 @@ export function App() {
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   const tasks = useMemo(() => forLists(tasksAll.filter((t) => !t.channel || (t.channel === "inbox" && t.listed))), [tasksAll]);
+  // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
+  // as in the task lists (the wave while it works, "?" when it is their turn); none for an untouched or archived session.
+  const inboxMark = useCallback(
+    (id: string) => {
+      const t = tasksAll.find((x) => x.id === id);
+      if (!t?.listed || t.status === "archived") return null;
+      const m = rowMark(t, viewOf(t, Date.now()), needsYou(t));
+      return m === "archived" || m === "idle" ? null : m;
+    },
+    [tasksAll],
+  );
   const [loaded, setLoaded] = useState(false);
   // Tab and open task survive a reload (a new UI build reloads the page): the person stays where they were.
   const [tabRaw, setTab] = useState<View>(() => {
@@ -912,6 +925,18 @@ export function App() {
     setTimeout(() => composerRef.current?.focus(), 0);
   }, []);
   const closeComposer = useCallback(() => setComposing(false), []);
+  // ⌘⇧M / ⌘⇧E while the reply box is folded: open it, then its model picker (ModelPicker.tsx handles them once open).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (composing || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
+      e.preventDefault();
+      openComposer();
+      const ev = e.code === "KeyE" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
+      setTimeout(() => window.dispatchEvent(new Event(ev)), 50);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [composing, selected, openComposer]);
   // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
@@ -1936,7 +1961,7 @@ export function App() {
     const connect = () => {
       if (retry) clearTimeout(retry);
       retry = null;
-      ws = new WebSocket(wsUrl("/ws"));
+      ws = new WebSocket(wsUrl("/ws?batch=1"));
       ws.onopen = () => {
         attempt = 0;
         since = null;
@@ -1956,7 +1981,12 @@ export function App() {
       ws.onclose = lost;
       ws.onmessage = (e) => {
         lastMsg = Date.now();
-        const msg = JSON.parse(e.data);
+        // `?batch=1` (server/index.ts): the messages of a few dozen ms come as one array, handled in order in one go.
+        const data = JSON.parse(e.data);
+        for (const msg of Array.isArray(data) ? data : [data]) onMessage(msg);
+      };
+      // A live message as the service sends it (JSON.parse gave `any` here before, too).
+      const onMessage = (msg: any) => {
         if (msg.type === "hb") {
           heartbeats = true;
           return;
@@ -2031,6 +2061,11 @@ export function App() {
         } else if (msg.type === "mac") {
           // My Mac connected, left, asks to be paired, or the allow list changed (server/macchannel.ts).
           window.dispatchEvent(new Event(MAC_EVENT));
+        } else if (msg.type === "create-server") {
+          // The setup agent opens "Create my server" (routes/setup.ts): only the desktop app has that page.
+          const open = (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.openCreateServer;
+          if (open) void open(msg.preset ?? {}).catch(() => {});
+          else if (inElectron) flashRef.current(tr("Create my server needs a newer desktop app: update it (⇧U)"));
         } else if (msg.type === "chromebridge") {
           // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
           window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));
@@ -3183,6 +3218,17 @@ export function App() {
           showTodos();
         },
       })),
+      // The To-dos page's ordering (web/issues.ts `ORDERINGS`; O on the page opens the menu): saved, sent to the page.
+      ...ORDERINGS.map((o) => ({
+        id: `todos-order-${o.id}`,
+        label: tr("To-dos: order by {name}", { name: tr(o.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          store.set("issues:orderBy", o.id);
+          window.dispatchEvent(new CustomEvent(TODOS_ORDER, { detail: o.id }));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: tr("Inbox: mail and chats"),
@@ -3523,9 +3569,21 @@ export function App() {
         id: "model",
         label: tr("Model…"),
         group: "This task",
+        keys: "⌘ ⇧ M",
         when: !!task,
         hint: task ? models.taskLabel(task) : undefined,
-        run: () => !denied(task, "model") && setTaskModel(true),
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_PICKER)), 50); },
+      },
+      {
+        id: "effort",
+        label: tr("Reasoning…"),
+        group: "This task",
+        keys: "⌘ ⇧ E",
+        hint: task ? tr(triggerDetail(optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }), task.traits) || "Default") : undefined,
+        when: !!task && optionsOf(models.models, models.providers, { provider: task.provider || "claude", model: task.model }).length > 0,
+        // The picker lives in the reply box: open it first, then the picker once it is there.
+        run: () => { if (denied(task, "model")) return; openComposer(); setTimeout(() => window.dispatchEvent(new Event(OPEN_MODEL_EFFORT)), 50); },
       },
       {
         id: "place",
@@ -3638,6 +3696,13 @@ export function App() {
               group: "Taskdesk",
               hint: tr("An export file of another password manager (Settings › Passwords, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
+            },
+            {
+              id: "vault-computer",
+              label: tr("Set up this computer for passwords"),
+              group: "Taskdesk",
+              hint: tr("Its own key for your vaults, approves with Touch ID; linked with your phone, both show the same vaults (Settings › Passwords, C there)"),
+              run: () => (setSettings("passwords"), vaultAction("computer")),
             },
             {
               id: "dictation-install",
@@ -5427,6 +5492,7 @@ export function App() {
       now={now}
       onOpen={(id) => go({ page: "inbox", thread: id })}
       flash={flash}
+      markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
     <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />

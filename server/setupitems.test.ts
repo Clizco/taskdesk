@@ -134,7 +134,10 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.match(p, /No, I don't need it/);
     assert.match(p, /more model accounts/);
     assert.match(p, /recommend Claude Code/);
-    assert.match(p, /Wait for their reply before proposing settings/);
+    // Setup first: the question what to work on comes only at the end, as the done card's first tasks.
+    assert.doesNotMatch(p, /What would you like help with first/);
+    assert.match(p, /Do not ask what Alice wants to work on before the setup is through/);
+    assert.ok(p.indexOf('## Step 4: ready, what first?') > p.indexOf('## Step 2b'), 'the goal question comes after the items');
     // report_done takes at most 6 next steps: the open items go into one step, not one each.
     assert.match(p, /at most 6 in all/);
     assert.doesNotMatch(p, /one "Set up <item> later" for each item/);

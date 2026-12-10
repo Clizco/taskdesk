@@ -39,6 +39,8 @@ permissions:
   id-token: write # the GitHub OIDC token Google exchanges for the Play service account
 
 concurrency:
+  # One at a time, never cancelled: two Google Play edits at once conflict (one commit fails). GitHub keeps at most one run waiting in a group, so a newer push
+  # replaces a run that has not started yet; the newer run uploads the newer master, which contains the older change.
   group: android-release
   cancel-in-progress: false
 

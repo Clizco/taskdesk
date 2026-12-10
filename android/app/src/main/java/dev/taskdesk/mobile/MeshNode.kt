@@ -114,6 +114,10 @@ object MeshNode {
             // Without a key the node can only come back with its saved keys; never wait for a login that cannot come.
             if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw IOException(tr("This phone has left the Taskdesk network. Connect it again."))
             dir.mkdirs()
+            // The interface the node binds to is the process's (tailscale's netmon), not the node's: name the phone's
+            // current one, else a node started after a network change in the background binds to the interface that is
+            // gone and never reaches its server ("tsnet.Up: context deadline exceeded").
+            if (lastNetwork != null) runCatching { engine.networkChanged(lastIf, lastGateway) }
             val text = try {
                 engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
             } catch (e: Exception) {
@@ -179,6 +183,8 @@ object MeshNode {
     @Volatile private var lastRestart = 0L
     @Volatile private var lastChange = 0L
     @Volatile private var lastNetwork: String? = null
+    @Volatile private var lastIf = ""
+    @Volatile private var lastGateway = ""
     /** Requests through the node have got no answer without a break since then; 0 once one got an answer. */
     @Volatile private var failingSince = 0L
 
@@ -208,7 +214,11 @@ object MeshNode {
     fun networkChanged(network: String, usable: Boolean, ifName: String = "", gateway: String = "", now: Long = System.currentTimeMillis()) {
         val before = lastNetwork
         lastNetwork = network
-        if (before == null || before == network || runningFor == null) return
+        lastIf = if (usable) ifName else ""
+        lastGateway = if (usable) gateway else ""
+        if (before == null || before == network) return
+        // No node now (the app is in the background): only tell Go the interface for the next start.
+        if (runningFor == null) { scope.launch { runCatching { engine.networkChanged(lastIf, lastGateway) } }; return }
         lastChange = now
         ErrorLog.add("Taskdesk network: the phone's network changed (${if (usable) ifName.ifEmpty { "usable" } else "none"})")
         scope.launch {
@@ -218,7 +228,7 @@ object MeshNode {
     }
 
     /** Tests: forget the last network, the last start-again and the last change. */
-    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L; lastChange = 0L; failingSince = 0L }
+    internal fun resetWatchForTest() { lastNetwork = null; lastIf = ""; lastGateway = ""; lastRestart = 0L; lastChange = 0L; failingSince = 0L }
 
     private fun watchNetwork(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return

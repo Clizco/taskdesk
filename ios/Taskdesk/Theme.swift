@@ -261,8 +261,32 @@ struct OwnerBadge: View {
 
 /// No connection to the server: what shows is the last copy, and nothing can be sent or changed until it is back.
 struct OfflineNote: View {
+    /// The time of the copy shown (Store.staleSince), when known.
+    var since: Date? = nil
     var body: some View {
-        Label(tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+        Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
+              ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// When an old list is from: the time today ("01:24"), else the day and time ("Tue 01:24").
+func listTime(_ d: Date, now: Date = Date()) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: L10n.shared.lang == .de ? "de_DE" : "en_GB")
+    f.setLocalizedDateFormatFromTemplate(Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm")
+    return f.string(from: d)
+}
+
+/// The list on screen is old and no new one is in yet (the app just opened, the network is slow): says from when it
+/// is, in a box like OfflineNote, so the old copy never looks current.
+struct StaleNote: View {
+    var since: Date
+    var body: some View {
+        Label(tr("Connecting to {host}… Showing the list from {time}.", ["host": Host.name, "time": listTime(since)]), systemImage: "arrow.triangle.2.circlepath")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)

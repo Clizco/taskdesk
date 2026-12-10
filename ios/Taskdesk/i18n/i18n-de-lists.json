@@ -307,6 +307,8 @@
  "Unpinned": "Gelöst",
  "Unremind": "Erinnerung entfernen",
  "Updating…": "Wird aktualisiert…",
+ "Connecting to {host}… Showing the list from {time}.": "Verbinde mit {host}… Gezeigt wird die Liste von {time}.",
+ "Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.": "Offline · nur ansehen. Gezeigt wird die Liste von {time}; Senden geht wieder, wenn {host} erreichbar ist.",
  "Urgent": "Dringend",
  "Usage": "Nutzung",
  "View": "Ansehen",
@@ -366,5 +368,18 @@
  "While the app is open, city level": "Während die App offen ist, auf Stadtebene",
  "While the app is open, exact": "Während die App offen ist, genau",
  "Also in the background, city level": "Auch im Hintergrund, auf Stadtebene",
- "Also in the background, exact": "Auch im Hintergrund, genau"
+ "Also in the background, exact": "Auch im Hintergrund, genau",
+ "By {name}": "Nach {name}",
+ "Add notes…": "Notizen hinzufügen…",
+ "Properties": "Eigenschaften",
+ "In a week": "In einer Woche",
+ "Pick a date…": "Datum wählen…",
+ "No due date": "Kein Fälligkeitsdatum",
+ "{n} tags": "{n} Tags",
+ "Ordering": "Reihenfolge",
+ "Manual": "Manuell",
+ "Created": "Erstellt",
+ "Updated": "Geändert",
+ "Group the to-dos": "To-dos gruppieren",
+ "By priority": "Nach Priorität"
 }

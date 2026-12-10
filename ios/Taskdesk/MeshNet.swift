@@ -78,6 +78,10 @@ enum MeshNet {
                 let key = readKey() ?? ""
                 let dir = stateDir(server)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                // The interface the node binds to is the process's (tailscale's netmon), not the node's: name the
+                // phone's current one, else a node started after a network change in the background binds to the
+                // interface that is gone and never reaches its server ("tsnet.Up: context deadline exceeded").
+                if let primary = currentPrimary() { MobileNetworkChanged(primary, "") }
                 var err: NSError?
                 let json = MobileStart(server.control, key, dir.path, hostname, server.target, &err)
                 if let err { return c.resume(throwing: APIError.mesh(err.localizedDescription)) }
@@ -170,6 +174,13 @@ enum MeshNet {
         m.start(queue: DispatchQueue(label: "dev.taskdesk.mesh.path"))
     }
     nonisolated(unsafe) private static var monitor: NWPathMonitor?
+
+    /// The interface that carries the phone's traffic now (nil before the first node started the monitor, or
+    /// without a usable network).
+    private static func currentPrimary() -> String? {
+        guard let path = lock.withLock({ monitor })?.currentPath, path.status == .satisfied else { return nil }
+        return path.availableInterfaces.first?.name
+    }
     nonisolated(unsafe) private static var lastNetwork: String?
 
     /// What makes two networks the same for the node: usable or not, the interfaces in their order of preference
@@ -188,7 +199,9 @@ enum MeshNet {
             lastNetwork = network
             return (b, runningFor)
         }
-        guard let before, before != network, server != nil else { return }
+        guard let before, before != network else { return }
+        // No node now (the app is in the background): only remember the interface for the next start.
+        guard server != nil else { return tell(usable ? primary : "") }
         lock.withLock { lastChange = Date() }
         ErrorLog.add("Taskdesk network: the phone's network changed (\(usable ? primary.isEmpty ? "usable" : primary : "none"))")
         tell(usable ? primary : "")

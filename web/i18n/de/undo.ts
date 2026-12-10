@@ -114,6 +114,8 @@ export const DE_UNDO: Record<string, string> = {
   'Added a password vault': 'Passwort-Tresor hinzugefügt',
   'Removed a password vault': 'Passwort-Tresor entfernt',
   'Removed a vault of your computer': 'Tresor deines Computers entfernt',
+  'Set up this computer for your vaults': 'Diesen Computer für deine Tresore eingerichtet',
+  'Gave your phone the vaults of this computer': 'Deinem Handy die Tresore dieses Computers gegeben',
   'Made a password vault': 'Passwort-Tresor erstellt',
   "Changed a vault's level": 'Stufe eines Tresors geändert',
   'Deleted a password vault': 'Passwort-Tresor gelöscht',

@@ -1,20 +1,41 @@
 // The providers on the Models page and ⇧A, grouped by who makes the models: Claude (its own list of accounts),
-// Google, OpenAI and open source, all as equals (`vendorOrder`). One rule for both lists; pure, tested in vendors.test.ts.
+// Google, OpenAI, the makers of the ACP agents (Amazon, Meta, Cursor, GitHub, Alibaba) and open source, all as equals
+// (`vendorOrder`). One rule for both lists; pure, tested in vendors.test.ts.
 import type { ProviderKind, ProviderStatus } from './api.ts';
 
-export type Vendor = 'google' | 'openai' | 'open';
+export type Vendor = 'google' | 'openai' | 'amazon' | 'meta' | 'cursor' | 'github' | 'alibaba' | 'open';
 
 export const VENDORS: { id: Vendor; label: string }[] = [
   { id: 'google', label: 'Google' },
   { id: 'openai', label: 'OpenAI' },
+  { id: 'amazon', label: 'Amazon' }, // i18n-ignore: a brand name
+  { id: 'meta', label: 'Meta' }, // i18n-ignore: a brand name
+  { id: 'cursor', label: 'Cursor' }, // i18n-ignore: a brand name
+  { id: 'github', label: 'GitHub' },
+  { id: 'alibaba', label: 'Alibaba' }, // i18n-ignore: a brand name
   { id: 'open', label: 'Open source' }, // i18n-ignore: translated where shown
 ];
 
-export const vendorOf = (kind: ProviderKind): Vendor => (kind === 'antigravity' ? 'google' : kind === 'codex' ? 'openai' : 'open');
+/** Who makes each ACP agent (kind `acp`; the same as server/acpagents.ts AGENTS, acpagents.test.ts checks it). */
+export const AGENT_VENDOR: Record<string, Vendor> = {
+  kiro: 'amazon',
+  opencode: 'open',
+  cursor: 'cursor',
+  gemini: 'google',
+  'github-copilot-cli': 'github',
+  'pi-acp': 'open',
+  'muse-code': 'meta',
+  goose: 'open',
+  'qwen-code': 'alibaba',
+};
+
+/** `agent`: an ACP agent's id (kind `acp`); an unknown agent counts as open source. */
+export const vendorOf = (kind: ProviderKind, agent?: string): Vendor =>
+  kind === 'antigravity' ? 'google' : kind === 'codex' ? 'openai' : kind === 'acp' ? (AGENT_VENDOR[agent ?? ''] ?? 'open') : 'open';
 
 /** The providers other than the Claude accounts (which have a list of their own) in sections, each in the order they were added; empty sections left out. */
-export function byVendor<P extends Pick<ProviderStatus, 'kind'>>(providers: P[]): { vendor: (typeof VENDORS)[number]; providers: P[] }[] {
-  return VENDORS.map((vendor) => ({ vendor, providers: providers.filter((p) => vendorOf(p.kind) === vendor.id) })).filter((s) => s.providers.length);
+export function byVendor<P extends Pick<ProviderStatus, 'kind'> & { agent?: string }>(providers: P[]): { vendor: (typeof VENDORS)[number]; providers: P[] }[] {
+  return VENDORS.map((vendor) => ({ vendor, providers: providers.filter((p) => vendorOf(p.kind, p.agent) === vendor.id) })).filter((s) => s.providers.length);
 }
 
 /** One section of the Models page or ⇧A: the Claude accounts (`claude`) or a vendor of providers. */

@@ -77,6 +77,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         list = prefs.getBoolean("issueList", false),
         lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
         who = runCatching { IssueRules.Who.valueOf(prefs.getString("issueWho", null) ?: "") }.getOrDefault(IssueRules.Who.ALL),
+        order = runCatching { IssueRules.OrderBy.valueOf(prefs.getString("issueOrder", null) ?: "") }.getOrDefault(IssueRules.OrderBy.PRIORITY),
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
@@ -121,7 +122,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
-    data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who)
+    data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY)
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
@@ -497,7 +498,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setIssueView(v: IssueView) {
         issueView.value = v
-        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).apply()
+        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name).apply()
     }
 
     fun loadIssues() {

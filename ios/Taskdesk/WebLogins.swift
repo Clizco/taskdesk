@@ -242,6 +242,9 @@ struct WebLoginsPage: Codable {
     var macToAdd: LoginMacToAdd?
     /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
     var macSeal: [String: SealedToken?]?
+    /// This iPhone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+    /// so both devices show and open the same vaults (MacView.swift addMacLogins, server/pwstore.ts macKeepNeeds).
+    var macKeep: [String: SealedToken?]?
     var vaults: [LoginVaultInfo]
     var grants: [LoginGrantItem]
     var fills: [LoginFill]?

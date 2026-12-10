@@ -2,15 +2,32 @@
 // origin, so the page opens in a window of its own on this device: in the Mac app a small Chrome app window
 // (electron/approval.cjs), in a browser a popup. When the card is answered (Taskdesk saw the approval, or the person
 // tapped Approved), the window closes again.
+import { useEffect, useState } from "react";
 import type { ChatEvent } from "./api.ts";
 
-type Approval = { url: string; label?: string; check?: string; done?: number };
+type Approval = { url: string; label?: string; check?: string; done?: number; expires?: number; expired?: number };
 type DesktopApp = { openApproval?: (url: string) => Promise<boolean>; closeApproval?: (url: string) => Promise<boolean> };
 
 const desktop = () => (window as Window & { taskdeskApp?: DesktopApp }).taskdeskApp;
 const popups = new Map<string, Window | null>();
 
 export const approvalOf = (ev: ChatEvent): Approval | undefined => (ev.kind === "ask" ? (ev as { approval?: Approval }).approval : undefined);
+
+/** Whether the site's request ended: Taskdesk saw it (`expired`), or its time passed before the server's next round. */
+export const approvalGone = (a: Approval, now: number) => !a.done && (!!a.expired || (!!a.expires && a.expires <= now));
+
+/** A time of day on this device, e.g. "09:00". */
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** Draws the card again every minute while `on`, so a request that runs out shows as expired without a server round. */
+export function useMinuteTick(on: boolean) {
+  const [, set] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => set((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, [on]);
+}
 
 /** The popup's place: right half of the screen, at the top, like a browser's sign-in window. */
 export function popupFeatures(screen: { availLeft?: number; availTop?: number; availWidth: number; availHeight: number }): string {
@@ -39,7 +56,7 @@ export function closeAnswered(events: ChatEvent[]) {
   if (!popups.size) return;
   for (const ev of events) {
     const a = approvalOf(ev);
-    if (!a || ev.kind !== "ask" || !(ev.answered || ev.closed) || !popups.has(a.url)) continue;
+    if (!a || ev.kind !== "ask" || !(ev.answered || ev.closed || a.expired) || !popups.has(a.url)) continue;
     const w = popups.get(a.url);
     popups.delete(a.url);
     if (w && !w.closed) w.close();

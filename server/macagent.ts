@@ -19,8 +19,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { relayPasskey } from './macbrowser.ts';
-import { loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing } from './loginsmac.ts';
-import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue } from './macitemlogins.ts';
+import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
+import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey } from './macitemlogins.ts';
 import { channelServer, meshHeaders, refusePrivatePath } from './private.ts';
 import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
 import { availableMb } from './places.ts';
@@ -249,8 +249,9 @@ function connect(server: string) {
     beat.unref();
     retry = 2_000;
     status.error = null;
-    // caps "spawn": this Mac runs whole task sessions for the server (procs below).
-    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
+    // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
+    // here is the signed bundle (asked first, at most 3 s).
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });
@@ -301,6 +302,17 @@ function connect(server: string) {
     else if (m.t === 'guard-ask') {
       askHere(m as Parameters<typeof askHere>[0], (a) => sendNow({ t: 'guard-local', ...a }));
     } else if (m.t === 'guard-dismiss') dismissHere(m.id);
+    // This computer as a device of its own (loginsmac.ts): its logins key for the person's vaults, and linking's half
+    // here: the vaults only this computer holds, sealed to the phone this computer trusts (the guard pairing).
+    else if (m.t === 'logins-key' && typeof m.id === 'string') {
+      const id = m.id;
+      void registerHere((m as { rebind?: unknown }).rebind === true).then((r) => send({ t: 'guard-result', id, ...r }));
+    } else if (m.t === 'logins-share' && typeof m.id === 'string') {
+      const id = m.id;
+      const phoneKey = trustedLoginsKey((m as { key?: unknown }).key);
+      if (!phoneKey) send({ t: 'guard-result', id, ok: false, error: 'This computer trusts no phone key: pair the phone with it first.' });
+      else void shareHere(m as Record<string, unknown>, phoneKey).then((r) => send({ t: 'guard-result', id, ...r }));
+    }
     // Website logins (loginsmac.ts): requests approved here with Touch ID.
     else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }));
     else if (m.t === 'logins-dismiss') (loginsDismissHere(m.id), dismissAsk(m.id));

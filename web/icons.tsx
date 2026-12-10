@@ -33,6 +33,12 @@ export const I = {
       <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
     </Svg>
   ),
+  // Favourite models (ModelPicker.tsx): a heart, so it never looks like Gemini's spark next to it.
+  heart: () => (
+    <Svg size={16}>
+      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+    </Svg>
+  ),
   // The GitHub star prompt (StarPrompt.tsx).
   star: () => (
     <Svg size={16}>
@@ -204,6 +210,13 @@ export const I = {
   trash: () => (
     <Svg>
       <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+    </Svg>
+  ),
+  // A mail's Gmail labels (MailLabels.tsx).
+  tag: () => (
+    <Svg>
+      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" />
+      <circle cx="7.5" cy="7.5" r="1.2" />
     </Svg>
   ),
   plus: () => (
@@ -381,6 +394,25 @@ export const I = {
     <Svg size={13}>
       <path d="M9 14 4 9l5-5" />
       <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
+  replyAll: () => (
+    <Svg size={15}>
+      <path d="M8 14 3 9l5-5" />
+      <path d="M12 14 7 9l5-5" />
+      <path d="M7 9h8.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
+  mailForward: () => (
+    <Svg size={15}>
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5V20" />
+    </Svg>
+  ),
+  mailUnread: () => (
+    <Svg size={15}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
     </Svg>
   ),
   fork: () => (

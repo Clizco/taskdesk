@@ -24,6 +24,16 @@
 //    by a Developer ID Application certificate, `spctl -a -t exec` (the app) and `-t open` (the dmg),
 //    `xcrun stapler validate` (both). Any failure exits non-zero: nothing goes out unsigned or unnotarized.
 //
+// 7. The website logins helper (Resources/service/bin/TaskdeskLogins.app, docs/logins.md "Bound to the signed helper")
+//    gets the Developer ID provisioning profile of its App ID (MAC_LOGINS_PROFILE_B64, made in the Apple Developer
+//    account: App ID dev.taskdesk.app.logins, type Developer ID) as Contents/embedded.provisionprofile and entitlements
+//    of its own: the application identifier and the one keychain group TEAM.dev.taskdesk.logins (the team is read
+//    from the profile, so it never sits in this public repository). Its key then lives in that keychain group and no
+//    other program can use it. Without the profile it is signed like the rest (no group: its key stays in the key
+//    file, and approvals on that computer need the Computer guard). Arm64 and x64 also publish the signed helper on its
+//    own, TaskdeskLogins-<stamp>-darwin-<arch>.zip (stamp: the first 12 hex of native/loginskey.swift's SHA-1, what
+//    install.sh compares), so a computer that runs Taskdesk from a checkout uses the same signed helper.
+//
 // The pure parts (argument lists, parsers, the order, the feed) are exported and tested in scripts/mac-sign.test.mjs.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -103,6 +113,25 @@ export function codesignArgs({ identity, keychain, entitlements, target, kind, l
   if (entitlements && (kind === 'bundle' || !library)) args.push('--entitlements', entitlements);
   return [...args, target];
 }
+
+/** The entitlements of the logins helper (step 7): its App ID and its one keychain group. Pure. */
+export function loginsEntitlements(team) {
+  if (!/^[A-Z0-9]{10}$/.test(team || '')) throw new Error('The logins profile names no team.');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.application-identifier</key><string>${team}.dev.taskdesk.app.logins</string>
+  <key>com.apple.developer.team-identifier</key><string>${team}</string>
+  <key>keychain-access-groups</key><array><string>${team}.dev.taskdesk.logins</string></array>
+</dict>
+</plist>
+`;
+}
+
+/** The stamp install.sh compares (its LOGINS_STAMP, cut to 12): the helper's source as built. Pure. */
+export const loginsStamp = (source) => crypto.createHash('sha1').update(source).digest('hex').slice(0, 12);
+export const loginsZipName = (stamp, arch) => `TaskdeskLogins-${stamp}-darwin-${arch}.zip`;
 
 /** A plain library rather than an executable: by its name. */
 export function isLibrary(file) {
@@ -228,6 +257,29 @@ export function codeIn(app) {
   return out;
 }
 
+/** Step 7: the logins helper's profile into its bundle and its entitlements file; null when the app has no such helper
+ *  or no profile was given (then it is signed like the rest). */
+function prepareLogins(app, tmp) {
+  const bundle = path.join(app, 'Contents', 'Resources', 'service', 'bin', 'TaskdeskLogins.app');
+  if (!fs.existsSync(bundle)) return null;
+  const b64 = process.env.MAC_LOGINS_PROFILE_B64;
+  if (!b64) {
+    console.log('::warning::MAC_LOGINS_PROFILE_B64 is not set: the logins helper is signed without its keychain group (approvals on the computer then need the Computer guard).');
+    return null;
+  }
+  const profile = path.join(tmp, 'logins.provisionprofile');
+  fs.writeFileSync(profile, Buffer.from(b64, 'base64'));
+  const plist = path.join(tmp, 'logins-profile.plist');
+  run('security', ['cms', '-D', '-i', profile, '-o', plist], { quiet: true });
+  const team = run('plutil', ['-extract', 'TeamIdentifier.0', 'raw', '-o', '-', plist], { quiet: true }).trim();
+  const appId = run('plutil', ['-extract', 'Entitlements.com\\.apple\\.application-identifier', 'raw', '-o', '-', plist], { quiet: true }).trim();
+  if (appId !== `${team}.dev.taskdesk.app.logins`) throw new Error(`The logins profile is for ${appId || 'another App ID'}, not dev.taskdesk.app.logins.`);
+  fs.copyFileSync(profile, path.join(bundle, 'Contents', 'embedded.provisionprofile'));
+  const entitlements = path.join(tmp, 'logins.entitlements');
+  fs.writeFileSync(entitlements, loginsEntitlements(team));
+  return { bundle, exe: path.join(bundle, 'Contents', 'MacOS', 'taskdesk-logins'), entitlements };
+}
+
 /** A keychain of its own with the certificate; returns {keychain, identity, done()}. */
 function makeKeychain(cfg, tmp) {
   const keychain = path.join(tmp, 'taskdesk-sign.keychain-db');
@@ -338,11 +390,14 @@ function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taskdesk-macsign-'));
   const kc = makeKeychain(cfg, tmp);
   try {
+    // 7 (before signing). The logins helper's profile and entitlements.
+    const logins = prepareLogins(app, tmp);
     // 2. Sign, deepest first.
     const order = signOrder(codeIn(app), app);
     console.log(`Signing ${order.length} pieces of code in ${path.basename(app)}…`);
     for (const e of order) {
-      run('codesign', codesignArgs({ identity: kc.identity, keychain: kc.keychain, entitlements, target: e.path, kind: e.kind, library: e.kind === 'file' && isLibrary(e.path) }), { quiet: true });
+      const own = logins && (e.path === logins.bundle || e.path === logins.exe) ? logins.entitlements : entitlements;
+      run('codesign', codesignArgs({ identity: kc.identity, keychain: kc.keychain, entitlements: own, target: e.path, kind: e.kind, library: e.kind === 'file' && isLibrary(e.path) }), { quiet: true });
     }
     run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app]);
     checkEverySignature(app);
@@ -380,6 +435,16 @@ function main() {
     }
     run('xcrun', ['stapler', 'validate', app]);
     if (dmg) run('xcrun', ['stapler', 'validate', dmg]);
+
+    // 7. The signed logins helper on its own (one arch each), after the app's notarization covered it.
+    if (logins && arch !== 'universal') {
+      const ents = run('codesign', ['-d', '--entitlements', '-', '--xml', logins.bundle], { quiet: true });
+      if (!/keychain-access-groups/.test(ents)) throw new Error('The logins helper was signed without its keychain group.');
+      const hz = path.join(out, loginsZipName(loginsStamp(fs.readFileSync(path.join(ROOT, 'native', 'loginskey.swift'))), arch));
+      fs.rmSync(hz, { force: true });
+      run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', logins.bundle, hz]);
+      console.log(`The signed logins helper: ${path.relative(process.cwd(), hz)}`);
+    }
     console.log(`Signed, notarized and stapled: ${[dmg, zip].filter(Boolean).map((f) => path.relative(process.cwd(), f)).join(', ')}${feedBase ? `, ${names.feed}` : ''}`);
   } finally {
     kc.done();

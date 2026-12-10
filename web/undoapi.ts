@@ -39,6 +39,15 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
     inverse: (api, a) => () => api.setContext(...([a[0], a[1] === "full" ? "default" : "full"] as never[])),
   },
+  setTraits: {
+    what: () => t("Changed the model options"),
+    inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  setFavorites: {
+    what: () => t("Changed the favorite models"),
+    inverse: (api, a) => (Array.isArray(a[1]) ? () => api.setFavorites(...([a[1], a[0]] as never[])) : null),
+    why: () => t("Star the models again in the model picker."),
+  },
   todo: {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
@@ -125,6 +134,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   siteLoginsAddFreeOther: { what: () => t("Added a password vault"), why: SECRET },
   siteLoginsRemove: { what: () => t("Removed a password vault"), why: SECRET },
   siteLoginsRemoveMac: { what: () => t("Removed a vault of your computer"), why: SECRET },
+  computerSetUp: { what: () => t("Set up this computer for your vaults"), why: SECRET },
+  computerShare: { what: () => t("Gave your phone the vaults of this computer"), why: SECRET },
   passwordVault: { what: () => t("Made a password vault"), why: SECRET },
   passwordLevel: { what: () => t("Changed a vault's level"), why: SECURITY },
   passwordDeleteVault: { what: () => t("Deleted a password vault"), why: SECRET },
@@ -211,7 +222,7 @@ export const AT_CLICK = [
   "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
-  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread",
+  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */

@@ -119,7 +119,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 
 ### Approval cards (passkey)
 
-A card with `approval` ({url, label, check}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
+A card with `approval` ({url, label, check, expires | minutes}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
 another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Taskdesk
 cannot sign itself; the page opens in a window of its own on the device the person uses.
 
@@ -132,9 +132,18 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   so the app raises it (`frontScript`) and first closes a window of the same request from an earlier click; iPhone: Safari's
   in-app view as a sheet (`ApprovalButton` in `Dock.swift`, SFSafariViewController: Safari's passkeys for that origin).
   The card shows on every device, so the person approves where they are.
-- Closes by itself: while the card is open Taskdesk asks `check` every 5 s (for 3 h); a 2xx answers the card
+- Closes by itself: while the card is open Taskdesk asks `check` (every 5 s for 3 h, then every minute); a 2xx answers the card
   (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (desktop app: the
   Chrome window on that page; iPhone: the sheet). The folded card reads "✓ Approved with your passkey".
+- The site's request has a life of its own (a production guard's shell request lasts an hour), and a card tapped later
+  would open a page with nothing to approve. The agent gives `expires` (ISO time) or `minutes` when the site says how long
+  a request lasts, and a `check` that answers **410 Gone** says the request ended. Taskdesk then marks the card
+  `approval.expired` (an activity row, no message to the agent: a new request now would run out too while nobody looks).
+  The card stays open; every client turns the passkey button off and says "The request expired at 09:00", and the
+  window this device opened closes. Every approval card has a second option **New request** (also without `expires` or
+  `check`: the person sees an empty page and taps it): it asks the agent for a fresh request and a new card. While the
+  request is valid the hint says "valid until 09:00". `check` is asked every 5 s for 3 h, then every minute while the
+  card is open.
 - The lists show a "Passkey" badge (`Task.approval`, kept by `syncAsking`); the push says "<label> waits for your
   passkey" and has no one-tap answer. The orchestrator never answers such a card.
 

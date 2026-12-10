@@ -62,6 +62,8 @@ permissions:
   contents: read
 
 concurrency:
+  # One at a time, never cancelled: two promotions at once would race on the channel pointers. GitHub keeps at most one run waiting in a group, so a newer push
+  # replaces a run that has not started yet; the newer run promotes from the newest state.
   group: promote
   cancel-in-progress: false
 

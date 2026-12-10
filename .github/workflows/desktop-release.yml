@@ -35,6 +35,9 @@ name: Desktop release (Mac, Windows, Linux)
 #   intermediate) and MAC_CSC_PASSWORD; the job signs from a temporary keychain it deletes at the end.
 # - Notarization with an App Store Connect API key of the same Apple team: ASC_KEY_P8_B64 (base64 of the .p8),
 #   ASC_KEY_ID, ASC_ISSUER_ID.
+# - MAC_LOGINS_PROFILE_B64 (optional): base64 of the Developer ID provisioning profile of the App ID
+#   dev.taskdesk.app.logins, which grants the logins helper its keychain group (mac-sign.mjs step 7). Without it the
+#   helper ships without the group, and approvals on a computer need the Computer guard.
 on:
   push:
     branches: [master]
@@ -71,6 +74,8 @@ permissions:
   contents: read
 
 concurrency:
+  # One at a time, never cancelled: two publishes at once would race on the newest-release check and on the fixed release `desktop`. GitHub keeps at most one run waiting in a group, so a newer push
+  # replaces a run that has not started yet; the newer run builds the newer master, which contains the older change.
   group: desktop-release
   cancel-in-progress: false
 
@@ -243,6 +248,8 @@ jobs:
           ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          # The logins helper's Developer ID provisioning profile (its keychain group; mac-sign.mjs step 7).
+          MAC_LOGINS_PROFILE_B64: ${{ secrets.MAC_LOGINS_PROFILE_B64 }}
         run: |
           app="dist-desktop/Taskdesk-darwin-${{ matrix.arch }}/Taskdesk.app"
           [ -d "$app" ] || { echo "::error::build-desktop.mjs --mac made no $app"; exit 1; }
@@ -406,6 +413,8 @@ jobs:
           mac_notes="The macOS download stays on the last signed and notarized release, when available."
           if [ '${{ needs.mac.result }}' = success ]; then
             files+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk-darwin-arm64.zip Taskdesk-darwin-x64.zip RELEASES-darwin-arm64.json RELEASES-darwin-x64.json Taskdesk-darwin-universal.zip RELEASES.json)
+            # The signed logins helper on its own, for computers that run Taskdesk from a checkout (install.sh).
+            for f in TaskdeskLogins-*-darwin-*.zip; do [ -f "$f" ] && files+=("$f"); done
             mac_download+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg)
             mac_notes="Download **Taskdesk-arm64.dmg** (Apple silicon: M1 and newer) or **Taskdesk-x64.dmg** (Intel Macs), open it and drag Taskdesk into Applications (signed and notarized). Not sure which? Apple menu › About This Mac: Chip Apple M… is arm64, Processor Intel is x64."
           fi

@@ -153,6 +153,19 @@ class MeshNodeTest {
         watch.cancel()
     }
 
+    /** A change while no node runs (the app was in the background) is still told to Go, and the next start names
+     *  the current network first, so the new node binds to it; it does not count as a change of a running node. */
+    @Test
+    fun networkChangeWithoutANodeIsToldBeforeTheNextStart() = runBlocking {
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", "192.168.1.1", now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", "10.20.30.1", now = 1_000_000)
+        var waited = 0
+        while (synchronized(fake.told) { fake.told.isEmpty() } && waited < 2000) { kotlinx.coroutines.delay(20); waited += 20 }
+        assertFalse(MeshNode.settling(now = 1_000_000))
+        MeshNode.ensure(a, "k")
+        assertEquals(listOf("rmnet_data0" to "10.20.30.1", "rmnet_data0" to "10.20.30.1"), synchronized(fake.told) { fake.told.toList() })
+    }
+
     /** Right after a network change a request without an answer does not start the node again: it is finding its
      *  new path. A forced start, or one after SETTLE_MS, still goes. */
     @Test

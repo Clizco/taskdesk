@@ -88,6 +88,8 @@ import dev.taskdesk.mobile.TodoRules
 import dev.taskdesk.mobile.api.Issue
 import dev.taskdesk.mobile.api.IssueList
 import dev.taskdesk.mobile.api.TaskItem
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 
 /** What the Issues tab does. */
 class IssueActions(
@@ -137,6 +139,24 @@ fun IssuesScreen(
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) tr("Close the search") else tr("Search to-dos"))
                     }
+                    // Ordering (Linear's Display › Ordering): Priority by default.
+                    Box {
+                        var ordering by remember { mutableStateOf(false) }
+                        TextButton(onClick = { ordering = true }) {
+                            Text(view.order.label, color = p.ink, maxLines = 1)
+                            Icon(Icons.Filled.ArrowDropDown, tr("Ordering"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                        }
+                        DropdownMenu(expanded = ordering, onDismissRequest = { ordering = false }) {
+                            Text(tr("Ordering"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                            IssueRules.OrderBy.entries.forEach { o ->
+                                DropdownMenuItem(
+                                    text = { Text(o.label) },
+                                    trailingIcon = { if (view.order == o) Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) },
+                                    onClick = { ordering = false; actions.view(view.copy(order = o)) },
+                                )
+                            }
+                        }
+                    }
                     TextButton(onClick = { actions.view(view.copy(list = !view.list)) }) {
                         if (!view.list) { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
                         Text(if (view.list) tr("Board") else tr("List"), color = p.ink)
@@ -176,7 +196,7 @@ fun IssuesScreen(
             }
             if (!view.list) {
                 val counts = IssueRules.Lane.entries.associateWith { l ->
-                    val items = IssueRules.lane(shown, l)
+                    val items = IssueRules.lane(shown, l, view.order)
                     if (l == IssueRules.Lane.DONE && !showOlder) items.count { IssueRules.recentDone(it) } else items.size
                 }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -194,11 +214,13 @@ fun IssuesScreen(
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
             val row: @Composable (Issue) -> Unit = { i ->
-                IssueSwipeRow(i, list, taskOf(i.agentTask), enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }) { editing = i.id }
-                HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 46.dp))
+                // A card with room to the screen's edges (16 dp, like the chips above it).
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp))) {
+                    IssueSwipeRow(i, list, taskOf(i.agentTask), enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }) { editing = i.id }
+                }
             }
             if (!view.list) {
-                val all = IssueRules.lane(shown, view.lane)
+                val all = IssueRules.lane(shown, view.lane, view.order)
                 val items = if (view.lane == IssueRules.Lane.DONE && !showOlder) all.filter { IssueRules.recentDone(it) } else all
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (items.isEmpty()) item("empty") { Empty(emptyText(view, query, all.isNotEmpty())) }
@@ -212,7 +234,7 @@ fun IssuesScreen(
                     item("end") { Spacer(Modifier.height(88.dp)) }
                 }
             } else {
-                val sections = IssueRules.sections(shown)
+                val sections = IssueRules.sections(shown, view.order)
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (sections.none { (s, _) -> s != "done" && s != "canceled" }) item("empty") {
                         Empty(if (query.isNotBlank()) tr("No to-do matches.") else when (view.who) { IssueRules.Who.MINE -> tr("Nothing for you to do."); IssueRules.Who.AGENTS -> tr("No agent works on a to-do."); else -> tr("Nothing to do.") })
@@ -310,7 +332,7 @@ private fun IssueSwipeRow(i: Issue, list: IssueList, agentTask: TaskItem?, enabl
 fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Unit) {
     val p = LocalPalette.current
     val closed = IssueRules.closed(i)
-    Row(Modifier.fillMaxWidth().background(p.bg).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().background(p.surface).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(18.dp), contentAlignment = Alignment.Center) { PriorityGlyph(i.priority) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -321,6 +343,8 @@ fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Uni
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Linear's rows lead with the key.
+                Text(i.key, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1)
                 val agent = if (i.assignee == "agent" && !closed) IssueRules.agentState(agentTask) else null
                 when {
                     agent != null -> Row(verticalAlignment = Alignment.CenterVertically) {

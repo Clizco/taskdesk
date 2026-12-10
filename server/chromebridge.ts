@@ -287,6 +287,9 @@ type PersonBridge = {
    *  clients. A tab is shared with one task at a time (`shareOwner`). */
   shares: Map<string, Map<number, string>>;
   shareOwner: Map<number, string>;
+  /** Tabs a task's agent opened: task id -> targetIds. A later client of the same task (the agent's browser tool
+   *  reconnects between calls) still sees and uses them; without this they stay open but are invisible. */
+  created: Map<string, Set<string>>;
   nextCtl: number;
   /** Control requests to the extension waiting for its {ctlReply}. */
   ctl: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
@@ -313,6 +316,7 @@ function bridgeOf(person: string | null | undefined): PersonBridge {
       extClaims: [],
       shares: new Map(),
       shareOwner: new Map(),
+      created: new Map(),
       nextCtl: 1,
       ctl: new Map(),
     };
@@ -352,6 +356,7 @@ setInterval(() => {
 function mayUse(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
   if (!targetId) return false;
   if (c.own.has(targetId)) return true;
+  if (c.taskId && b.created.get(c.taskId)?.has(targetId)) return true;
   return sharedWith(b, c, targetId) || sharedWith(b, c, c.via.get(targetId));
 }
 
@@ -382,6 +387,7 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
       c.creating = Math.max(0, c.creating - 1);
       if (res && typeof res.targetId === 'string') {
         c.own.add(res.targetId);
+        if (c.taskId) (b.created.get(c.taskId) ?? b.created.set(c.taskId, new Set()).get(c.taskId)!).add(res.targetId);
         b.claims.acquire(res.targetId, c.cid, c.label, { targetId: res.targetId });
       }
       send(m);
@@ -433,6 +439,7 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     if (params.targetId) b.claims.release(params.targetId);
     if (!mayUse(b, c, params.targetId)) return;
     c.own.delete(params.targetId!);
+    if (c.taskId) b.created.get(c.taskId)?.delete(params.targetId!);
     c.via.delete(params.targetId!);
     return send(m);
   }

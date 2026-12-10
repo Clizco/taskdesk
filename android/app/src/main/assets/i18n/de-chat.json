@@ -13,6 +13,8 @@
   "Answered": "Beantwortet",
   "Answered in your message below": "In deiner Nachricht unten beantwortet",
   "Approve: {label}": "Freigeben: {label}",
+  "The request expired at {time}. Pick New request below for a fresh one.": "Die Anfrage ist um {time} abgelaufen. Wähle unten „New request“ für eine neue.",
+  "Valid until {time}.": "Gültig bis {time}.",
   "Archive": "Archiv",
   "Archive##verb": "Archivieren",
   "Asks for a secret: run it from the web.": "Fragt nach einem Geheimnis: führe es im Web aus.",

@@ -1,0 +1,13 @@
+/* To-dos › Order (web/Issues.tsx, Linear's Display › Ordering): the button next to Board · List and its menu, which
+   opens to the right of the button; on a narrow page to its left, and the button keeps only its icon. */
+.is-order-wrap { position: relative; }
+.is-order.on { color: var(--ink); background: var(--surface-hover); }
+.is-order-menu { left: 0; right: auto; min-width: 200px; }
+.is-order-menu > button > span:first-of-type { flex: 1; }
+.is-order-def { font-size: var(--fs-2xs); color: var(--ink-faint); }
+@container todos (max-width: 620px) {
+  .is-order-menu { left: auto; right: 0; }
+}
+@container todos (max-width: 420px) {
+  .is-order-lbl { display: none; }
+}

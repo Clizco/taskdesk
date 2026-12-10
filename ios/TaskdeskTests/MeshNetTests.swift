@@ -111,6 +111,21 @@ final class MeshNetTests: XCTestCase {
         wait(for: [reload], timeout: 2)
     }
 
+    /// A change while no node runs (the app was in the background) is still told, so the next node binds to the
+    /// phone's current network; it does not count as a change of a running node (no settling, no reload).
+    func testNetworkChangeWithoutANodeIsStillTold() {
+        MeshNet.resetWatchForTests(front: false)
+        var told: [String] = []
+        let keep = MeshNet.tell
+        MeshNet.tell = { told.append($0) }
+        defer { MeshNet.tell = keep }
+        MeshNet.setCurrentForTests(nil)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true, primary: "pdp_ip0")
+        XCTAssertEqual(told, ["pdp_ip0"])
+        XCTAssertFalse(MeshNet.settling)
+    }
+
     /// Right after a network change a request without an answer does not start the node again: it is finding its
     /// new path. A forced start still goes.
     func testNoStartAgainWhileTheNodeSettles() {

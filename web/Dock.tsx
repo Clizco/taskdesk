@@ -24,7 +24,7 @@ import {
   type CardRef,
 } from "./Chat.tsx";
 import { doneSteps, foldLineText, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
-import { openApproval } from "./approval.ts";
+import { approvalGone, clock, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
@@ -140,13 +140,16 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   const multi = !paged && !!ask.multi && opts.length > 1;
   // An approval card: its page button is number 1 (after the commands); the options follow.
   const approval = ask.approval;
+  // The site's request ended (approval.ts): its page has nothing to approve, so the button is off until a new request.
+  const gone = !!approval && approvalGone(approval, Date.now());
+  useMinuteTick(!!approval?.expires && !gone);
   const cmds = ask.commands.length + (approval ? 1 : 0);
   const picks = usePicks(multi && on, (idx) => p.onPick(combineReplies(idx.map((k) => opts[k]).filter(Boolean).map(({ o }) => o.reply || o.label)), ask.id, note), cmds);
   const explained = useExplained((k: number) => p.onExplain(ask.id, k));
   useExplainKey(on, (k) => k >= cmds && k - cmds < opts.length && explained.explain(opts[k - cmds].i));
   const runs = cardRuns(p.events, ask);
   const pick = (k: number) => {
-    if (approval && k === ask.commands.length) return openApproval(approval.url);
+    if (approval && k === ask.commands.length) return gone ? undefined : openApproval(approval.url);
     if (k < cmds) return p.onCommand(ask.commands[k], { askId: ask.id, index: k });
     const x = opts[k - cmds];
     if (x) p.onPick(x.o.reply || x.o.label, ask.id, note);
@@ -228,15 +231,17 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
             </div>
             <button
               type="button"
-              className="btn primary approval-btn"
-              disabled={!canDo(task, "command")}
+              className={`btn approval-btn${gone ? "" : " primary"}`}
+              disabled={!canDo(task, "command") || gone}
               onClick={() => openApproval(approval.url)}
               data-tip={tipFor(task, "command", `${tr("Opens {host} in a small window on this device", { host: hostOf(approval.url) })}${on && an <= 9 ? ` · ${an}` : ""}`)}
             >
               <I.lock /> {tr("Approve with passkey")} {on && an <= 9 && <kbd>{an}</kbd>}
             </button>
-            <div className="approval-hint">
-              {hostOf(approval.url)} · {approval.check ? tr("this card closes by itself once you approved") : tr("tap Approved below when you are done")}
+            <div className={`approval-hint${gone ? " expired" : ""}`}>
+              {gone
+                ? tr("The request on {host} expired at {time}. Pick New request below for a fresh one.", { host: hostOf(approval.url), time: clock(approval.expires ?? approval.expired ?? 0) })
+                : `${hostOf(approval.url)}${approval.expires ? ` · ${tr("valid until {time}", { time: clock(approval.expires) })}` : ""} · ${approval.check ? tr("this card closes by itself once you approved") : tr("tap Approved below when you are done")}`}
             </div>
           </div>
         )}

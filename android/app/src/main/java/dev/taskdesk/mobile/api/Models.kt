@@ -110,7 +110,11 @@ data class TaskItem(
 @Serializable data class Link(val label: String = "", val url: String = "")
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
-@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null)
+/** An approval card's page; `expires` when the site's request ends, `expired` when Taskdesk saw it end (web/approval.ts). */
+@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
+    /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
+    fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
+}
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 @Serializable data class Proposal(val kind: String = "", val report: kotlinx.serialization.json.JsonElement? = null) {
@@ -305,6 +309,8 @@ data class ChatEvent(
     /** The task an agent does it in ("Let an agent do it"). */
     val agentTask: String? = null,
     val at: Double = 0.0,
+    /** 0 none, 1 urgent … 4 low (the issue's; older servers leave it out). */
+    val priority: Int = 0,
 )
 /** One issue (server/issues.ts `Issue`, GET /api/issues). `assignee`: a person id, "agent" or null (nobody yet). */
 @Serializable data class Issue(

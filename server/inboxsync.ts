@@ -5,7 +5,7 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { mirrorAction, readable, runSync, sendReply, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { gmailAction, mirrorAction, readable, readMail, runSync, sendReply, type GmailLabel, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
@@ -48,6 +48,8 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   }
   if (input.send) return sendReply(input.send as SendInput);
   if (input.mirror) return mirrorAction(input.mirror as MirrorInput);
+  if (input.mail) return readMail(input.mail as MailInput);
+  if (input.gmail) return gmailAction(input.gmail as Parameters<typeof gmailAction>[0]);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -57,13 +59,74 @@ export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === '
 /** What one Send gives the kit: the exact text and where it goes (Gmail: the thread; Slack: always a thread reply). Pure. */
 // Always reply to all of the thread: a recipient an agent named (`draft.to`) is never used here, since the person approves
 // the text and does not see the address (an injected mail could otherwise redirect the reply).
-export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string): SendInput {
+// The person's own compose (Reply, Reply all, Forward, recipients they typed) comes as `how`; only the route's person
+// path passes it (agents cannot call Send).
+export type SendHow = { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: unknown };
+export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string, how: SendHow = {}): SendInput {
   const base = { channel: s.channel, connector: s.connector, account: s.account, text };
   if (s.channel === 'slack') {
     const r = slackReplyTarget(t);
     return { ...base, channelId: r.channel, threadTs: r.threadTs };
   }
-  return { ...base, ext: t.ext };
+  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 2000) : undefined);
+  const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
+  const msg = typeof how.msg === 'string' && t.messages.some((m) => m.id === how.msg) ? how.msg : undefined;
+  // A forward's attachments the person kept: their numbers in the message (default all).
+  const files = mode === 'forward' && Array.isArray(how.files) ? [...new Set(how.files.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 100))] : undefined;
+  return { ...base, ext: t.ext, ...(mode ? { mode } : {}), ...(msg ? { msg } : {}), ...(own(how.to) ? { to: own(how.to) } : {}), ...(own(how.cc) ? { cc: own(how.cc) } : {}), ...(files ? { files } : {}) };
+}
+
+/** A mail thread as it looks (HTML, recipients, attachments), read from Gmail when the person opens it. Kept a short
+ *  while per thread and its newest message, so J/K back and forth reads Gmail once. */
+const mailCache = new Map<string, { at: number; v: { ok: boolean; messages?: MailMessage[]; error?: string; unsupported?: boolean } }>();
+const MAIL_TTL = 30 * 60_000;
+export async function readMailInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext' | 'messages'>, s: InboxSource) {
+  if (s.channel !== 'email' || !s.connector) return { ok: false, unsupported: true };
+  const key = `${person ?? ''}|${t.id}|${t.messages.length}|${t.messages.at(-1)?.id ?? ''}`;
+  const hit = mailCache.get(key);
+  if (hit && Date.now() - hit.at < MAIL_TTL) return hit.v;
+  let v: { ok: boolean; messages?: MailMessage[]; error?: string; unsupported?: boolean };
+  try {
+    v = (await kit(person, { mail: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext } })) as typeof v;
+  } catch (e) {
+    v = { ok: false, error: (e as Error).message };
+  }
+  if (v.ok) {
+    mailCache.set(key, { at: Date.now(), v });
+    while (mailCache.size > 40) mailCache.delete(mailCache.keys().next().value as string);
+  }
+  return v;
+}
+
+/** The person's own Gmail action on a thread (star, unstar, trash, untrash, labels), in code. The thread view's
+ *  copy of the mail is read again afterwards (its labels changed). */
+export type GmailOp = 'star' | 'unstar' | 'trash' | 'untrash' | 'labels';
+export async function gmailInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext'>, s: InboxSource, op: GmailOp, add?: unknown, remove?: unknown): Promise<{ ok: boolean; error?: string }> {
+  if (s.channel !== 'email' || !s.connector || !sendsInCode(s)) return { ok: false, error: 'Works for mail read through a Gmail connector.' };
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 20) : undefined);
+  for (const k of [...mailCache.keys()]) if (k.startsWith(`${person ?? ''}|${t.id}|`)) mailCache.delete(k);
+  if (op === 'trash' || op === 'untrash') markMirrored(person, t.id);
+  try {
+    return (await kit(person, { gmail: { connector: s.connector, account: s.account, ext: t.ext, op, add: ids(add), remove: ids(remove) } })) as { ok: boolean; error?: string };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** The person's own Gmail labels of one channel (for the label picker), kept 10 minutes. */
+const labelCache = new Map<string, { at: number; v: GmailLabel[] }>();
+export async function gmailLabels(person: string | null, s: InboxSource, fresh = false): Promise<{ ok: boolean; labels?: GmailLabel[]; error?: string }> {
+  if (s.channel !== 'email' || !s.connector || !sendsInCode(s)) return { ok: false, error: 'Works for mail read through a Gmail connector.' };
+  const key = `${person ?? ''}|${s.id}`;
+  const hit = labelCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < 10 * 60_000) return { ok: true, labels: hit.v };
+  try {
+    const r = (await kit(person, { gmail: { connector: s.connector, account: s.account, op: 'list' } })) as { ok: boolean; labels?: GmailLabel[]; error?: string };
+    if (r.ok && r.labels) labelCache.set(key, { at: Date.now(), v: r.labels });
+    return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }
 
 /** Sends one approved draft with the person's own connector, in code: no agent, no model call. */

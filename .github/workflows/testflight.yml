@@ -28,7 +28,9 @@ permissions:
   contents: write # the build tag ios-b<build>
 
 concurrency:
-  group: ios-testflight
+  # A group per run: builds may upload side by side (each has its own build number, 2000 + the run number, and its own
+  # tag), so no build ever waits behind or is replaced by a newer one; every run finishes.
+  group: ios-testflight-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:

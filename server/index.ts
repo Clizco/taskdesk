@@ -46,11 +46,13 @@ import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleT
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
+import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
 import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
 import * as system from './routes/system.ts';
@@ -98,6 +100,7 @@ import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
 import { noteClient } from './setupitems.ts';
+import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
@@ -234,6 +237,16 @@ const onRequest: http.RequestListener = (req, res) => {
     }
     return;
   }
+  if (url.pathname.startsWith(MAIL_IMG)) {
+    // A mail's remote image through Taskdesk (mailimg.ts): an <img> in the mail frame cannot send the x-taskdesk
+    // header, so the Host check and the signature made for this person are the key.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void serveMailImage(ctx.person, req, res, url.pathname).catch(() => res.headersSent || res.writeHead(502).end());
+    return;
+  }
   if (url.pathname === '/media') {
     serveMedia(ctx, req, res, url);
     return;
@@ -363,8 +376,35 @@ onChange((msg) => {
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
   const data = JSON.stringify(liveTask(msg));
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) c.send(data);
+  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
+
+/** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
+ *  hundreds of messages a second (each streamed piece of text, each tool call and Now line), and one frame each was a
+ *  write per window and message and a render per message in the window. A batch is a JSON array of the messages of
+ *  BATCH_MS, in order. Windows of an older app get one message per frame as before. */
+const batches = new Map<import('ws').WebSocket, string[]>();
+const BATCH_MS = 40;
+let batchTimer: NodeJS.Timeout | null = null;
+function sendLive(c: import('ws').WebSocket, data: string) {
+  const queue = batches.get(c);
+  if (!queue) return void c.send(data);
+  queue.push(data);
+  if (queue.length >= 500) flushLive(c, queue);
+  batchTimer ??= setTimeout(flushBatches, BATCH_MS);
+}
+function flushLive(c: import('ws').WebSocket, queue: string[]) {
+  if (!queue.length) return;
+  const frame = queue.length === 1 ? queue[0] : `[${queue.join(',')}]`;
+  queue.length = 0;
+  try {
+    c.send(frame);
+  } catch {}
+}
+function flushBatches() {
+  batchTimer = null;
+  for (const [c, queue] of batches) flushLive(c, queue);
+}
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
   const url = requestUrl(req);
@@ -427,10 +467,14 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     ws.on('error', () => {});
     if (url.pathname === '/ws') {
       clients.set(ws, ctx);
+      noteWindow(ws, ctx.person, req.headers['user-agent']);
+      if (url.searchParams.get('batch') === '1') batches.set(ws, []);
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
       ws.on('close', () => {
         clients.delete(ws);
+        dropWindow(ws);
+        batches.delete(ws);
         alive.delete(ws);
       });
     } else if (url.pathname.startsWith('/pty/')) {
@@ -536,6 +580,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
+    if (isServer()) startComputerKeys();
   }
   startAwake();
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).

@@ -372,7 +372,14 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val token = LoginsKey.open(box, SealPurpose.RELEASE, logins.person, slug)
                 sealed[slug] = Crypto.seal(token, macKey, SealPurpose.RELEASE, logins.person, slug).toMap()
             }
-            a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed))
+            // Linking: this phone's own vaults go to the computer too (its keep copies), so both show the same vaults.
+            val keep = mutableMapOf<String, Any?>()
+            for ((slug, box) in logins.macKeep.orEmpty()) {
+                if (box == null || box.kid != mine) continue
+                val token = LoginsKey.open(box, SealPurpose.KEEP, logins.person, slug)
+                keep[slug] = Crypto.seal(token, macKey, SealPurpose.KEEP, logins.person, slug).toMap()
+            }
+            a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed, "keep" to keep))
             note.value = Note(true, tr("Website logins on request can now be approved on your computer too."))
         } catch (_: Cancelled) {
         } catch (e: Exception) {

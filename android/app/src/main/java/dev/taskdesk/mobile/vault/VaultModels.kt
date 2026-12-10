@@ -222,6 +222,9 @@ data class LoginsPage(
     val mac: LoginMacInfo? = null,
     val macToAdd: LoginMacToAdd? = null,
     val macSeal: Map<String, Sealed?>? = null,
+    /** This phone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+     *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */
+    val macKeep: Map<String, Sealed?>? = null,
     val vaults: List<LoginVaultInfo> = emptyList(),
     val grants: List<LoginGrant> = emptyList(),
     val fills: List<LoginFill>? = null,

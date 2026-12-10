@@ -211,30 +211,6 @@ export function avatarHue(name: string): number {
 
 export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">) => s.label || `${channelName(s.channel)} · ${s.account}`;
 
-/** Snooze choices (H): label and the time it ends. */
-export function snoozeChoices(now: number): { label: string; until: number }[] {
-  const d = new Date(now);
-  const at = (days: number, h: number) => {
-    const x = new Date(d);
-    x.setDate(x.getDate() + days);
-    x.setHours(h, 0, 0, 0);
-    return x.getTime();
-  };
-  const evening = at(0, 18);
-  const monday = (() => {
-    const x = new Date(d);
-    x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7));
-    x.setHours(8, 0, 0, 0);
-    return x.getTime();
-  })();
-  return [
-    { label: "In 3 hours", until: now + 3 * 3600e3 }, // i18n-ignore: translated where shown
-    ...(evening - now > 3600e3 ? [{ label: "This evening", until: evening }] : []), // i18n-ignore: translated where shown
-    { label: "Tomorrow 8:00", until: at(1, 8) }, // i18n-ignore: translated where shown
-    { label: "Next week", until: monday }, // i18n-ignore: translated where shown
-  ];
-}
-
 /** Slack-like channels: replies inside a sub-thread show under the message they answer. */
 export type ShownMessage = InboxMessage & { depth: 0 | 1 };
 export function threadOrder(messages: InboxMessage[]): ShownMessage[] {

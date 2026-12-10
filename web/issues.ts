@@ -118,6 +118,33 @@ export function byPriority<T extends { priority: number; order?: number; at: num
   return p(a) - p(b) || (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
 }
 
+/** How open to-dos are ordered inside a lane or section, like Linear's Display › Ordering (this device, `issues:orderBy`). Done ones stay last done first. */
+export type OrderBy = 'priority' | 'manual' | 'due' | 'created' | 'updated' | 'title';
+export const ORDERINGS: { id: OrderBy; name: string; tip: string }[] = [
+  { id: 'priority', name: 'Priority', tip: 'Urgent first, no priority last' }, // i18n-ignore: translated where shown
+  { id: 'manual', name: 'Manual', tip: 'Your own order: drag and drop' }, // i18n-ignore: translated where shown
+  { id: 'due', name: 'Due date', tip: 'Soonest first, no date last' }, // i18n-ignore: translated where shown
+  { id: 'created', name: 'Created', tip: 'Newest first' }, // i18n-ignore: translated where shown
+  { id: 'updated', name: 'Updated', tip: 'Last changed first' }, // i18n-ignore: translated where shown
+  { id: 'title', name: 'Title', tip: 'A to Z' }, // i18n-ignore: translated where shown
+];
+/** A saved value, or the default: priority. */
+export const cleanOrderBy = (v: string | null | undefined): OrderBy => (ORDERINGS.some((o) => o.id === v) ? (v as OrderBy) : 'priority');
+/** O on the page: the next ordering. */
+export const nextOrderBy = (o: OrderBy): OrderBy => ORDERINGS[(ORDERINGS.findIndex((x) => x.id === o) + 1) % ORDERINGS.length].id;
+
+type Sortable = { priority: number; order?: number; at: number; updatedAt: number; due?: string; text: string };
+const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
+/** The compare function of an ordering; ties go by priority, then the manual order. */
+export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
+  if (o === 'manual') return manualOrder;
+  if (o === 'due') return (a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
+  if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
+  if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
+  if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);
+  return byPriority;
+}
+
 /** The order of done issues: last done first. */
 export const byDone = <T extends { doneAt?: number; updatedAt: number }>(a: T, b: T) => (b.doneAt ?? b.updatedAt) - (a.doneAt ?? a.updatedAt);
 

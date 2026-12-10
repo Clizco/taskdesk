@@ -177,7 +177,10 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   const fsx = deps.fs || fs;
   const port = portOf(url);
   const helpers = {};
-  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'taskdesk-logins']]) {
+  // The logins helper is a signed bundle (its keychain group binds the key to it, docs/logins.md); an older build had a
+  // plain binary.
+  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'TaskdeskLogins.app/Contents/MacOS/taskdesk-logins'], ['logins', 'taskdesk-logins']]) {
+    if (helpers[k]) continue;
     const p = path.join(bundle.bin, f);
     if (platform === 'darwin' && fsx.existsSync(p)) helpers[k] = p;
   }

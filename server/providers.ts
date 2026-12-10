@@ -2,7 +2,8 @@
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
 // another base URL (same tools, same loop), or on Taskdesk's own agent loop (agentloop.ts, `ownLoop`) when it is
 // turned on or Claude Code is not installed; OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
-// (antigravity.ts). A new provider is one entry in KINDS.
+// (antigravity.ts), and every other ACP agent (Kiro, OpenCode, Cursor, Gemini CLI, Copilot, …) as kind `acp` with its
+// `agent` (acpagents.ts). A new provider is one entry in KINDS.
 // Keys are never stored here: only the name of the Keychain item (taskdesk service), read at turn start.
 // Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
@@ -16,17 +17,20 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
-import { getPerson, isMultiplayer } from './people.ts';
+import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { runAs } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
 import { claudeConfigured } from './accounts.ts';
 import { tierModels, type TierModel } from './fallback.ts';
+import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
+import { AGENTS, agentSpec, learnedOptions, type AcpAgentSpec } from './acpagents.ts';
+import { acpBin, acpLoginCommand, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
-export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
+export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
   id: string;
   kind: Kind;
@@ -41,8 +45,11 @@ export type Provider = {
   loop?: boolean;
   /** A custom endpoint that takes no key (a keyless gateway on any address): the person chose "No key". */
   keyless?: boolean;
+  /** Kind `acp`: which agent (an id of acpagents.ts AGENTS, the ACP registry's id). */
+  agent?: string;
 };
-export type Model = { provider: string; id: string; label: string };
+/** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
+export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
@@ -106,6 +113,14 @@ export const KINDS: Record<Kind, KindInfo> = {
     models: [''],
     hint: 'Google Antigravity agent (Gemini): sign in with your Google account and its Google AI plan (Pro or Ultra for Gemini 4 Neon).',
   },
+  acp: {
+    label: 'ACP agent',
+    engine: 'acp',
+    fixedUrl: true,
+    keyOptional: true,
+    models: [''],
+    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Pi, goose, Qwen Code, …), signed in with its own account.',
+  },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   anthropic: { label: 'Custom endpoint', engine: 'claude', baseUrl: '', keyOptional: true, models: [], hint: 'Any Anthropic-compatible API (a LiteLLM proxy, a gateway, the Anthropic API with a key).' },
@@ -119,7 +134,7 @@ const DEMO = process.env.TASKDESK_DEMO === '1';
 function loadSaved(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
-    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS) : [];
+    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent))) : [];
   } catch {
     return [];
   }
@@ -261,20 +276,25 @@ function checked(kind: Kind, baseUrl: string | undefined, key: string | undefine
   return { baseUrl: url, key: name };
 }
 
-export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] }): Provider {
+export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
   const info = KINDS[kind];
+  // An ACP agent: one of the known ones (the wrapper has a mode for each), no address or key of its own.
+  const spec = kind === 'acp' ? agentSpec(input.agent) : undefined;
+  if (kind === 'acp' && !spec) throw new Error(`Unknown agent. Known: ${AGENTS.map((a) => a.id).join(', ')}.`);
   const keyless = kind === 'anthropic' && input.keyless === true;
-  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key, keyless);
+  const { baseUrl, key } = kind === 'acp' ? { baseUrl: '', key: '' } : checked(kind, input.baseUrl, input.key ?? info.key, keyless);
   const list = loadSaved();
-  const base = kind === 'anthropic' ? 'custom' : kind;
+  const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
+  const label = spec ? spec.label : info.label;
   let id = base;
   for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
   const p: Provider = {
     id,
     kind,
-    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? info.label : `${info.label} ${id.split('-').pop()}`),
+    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
     ...(keyless ? { keyless } : {}),
@@ -298,12 +318,12 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     if (patch.keyless) next.keyless = true;
     else delete next.keyless;
   }
-  if (patch.baseUrl !== undefined || patch.key !== undefined || patch.keyless !== undefined) {
+  if ((patch.baseUrl !== undefined || patch.key !== undefined || patch.keyless !== undefined) && next.kind !== 'acp') {
     const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key, !!next.keyless);
     next.baseUrl = c.baseUrl || undefined;
     next.key = c.key || undefined;
   }
-  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity') && a.indexOf(m) === j);
+  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity' || next.kind === 'acp') && a.indexOf(m) === j);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -573,15 +593,37 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
   });
 }
 
-/** Codex's own model list (`model/list`, as the person): ids with their description and the default. Empty when it does
- *  not answer. */
-async function codexModelList(person: string | null | undefined): Promise<TierModel[]> {
+/** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Taskdesk reads. */
+type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+
+/** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
+ *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
+async function codexModelList(person: string | null | undefined): Promise<CodexListed[]> {
   const bin = codexBin();
   if (!bin) return [];
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown }[] } | null | undefined;
+  type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: Raw[] } | null | undefined;
   return (raw?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
-    .map((m) => ({ id: m.id as string, label: typeof m.displayName === 'string' ? m.displayName : undefined, description: typeof m.description === 'string' ? m.description : undefined, isDefault: m.isDefault === true }));
+    .map((m) => ({
+      id: m.id as string,
+      label: typeof m.displayName === 'string' ? m.displayName : undefined,
+      description: typeof m.description === 'string' ? m.description : undefined,
+      isDefault: m.isDefault === true,
+      supportedReasoningEfforts: m.supportedReasoningEfforts,
+      defaultReasoningEffort: m.defaultReasoningEffort,
+      serviceTiers: m.serviceTiers,
+      additionalSpeedTiers: m.additionalSpeedTiers,
+    }));
+}
+
+/** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
+ *  plan): on a shared server the first person whose Codex reported a ChatGPT plan, else the first person; the one
+ *  account elsewhere. Undefined when nobody can run it. */
+function codexLister(): string | null | undefined {
+  if (!perPerson()) return null;
+  for (const [id, c] of codexPlans) if (id && c.plan && getPerson(id)) return id;
+  return listPeople()[0]?.id;
 }
 
 const tierCache = new Map<string, { at: number; tiers: { strong: string; fast: string } }>();
@@ -766,15 +808,20 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models). */
-export async function providerModels(p: Provider): Promise<Model[]> {
-  const hit = modelCache.get(p.id);
+/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+ *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
+export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
+  const cacheKey = p.kind === 'acp' ? `${p.id}\0${person ?? ''}` : p.id;
+  const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   try {
-    if (p.kind === 'antigravity') {
+    if (p.kind === 'acp') {
+      // What the person's sessions of the agent reported (the status probe, every turn): acpprobe.ts keeps them.
+      ids.push(...acpModelsOf(p, person).map((m) => m.id));
+    } else if (p.kind === 'antigravity') {
       // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
       for (const list of agyModels.values()) ids.push(...list.map((m) => m.id));
     } else if (p.kind === 'ollama') {
@@ -790,15 +837,83 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   } catch {
     // offline or not running: only the favourites
   }
+  // Codex: its live list with each model's options (favourites first); only the favourites when it does not answer.
+  let codexListed: CodexListed[] = [];
+  // Demo: a sample of what Codex lists (no CLI behind it).
+  if (p.kind === 'codex' && DEMO)
+    codexListed = [
+      { id: 'gpt-5.5', label: 'GPT-5.5', supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'medium', serviceTiers: ['fast'] },
+      { id: 'gpt-5.5-mini', label: 'GPT-5.5 mini', supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+    ] as CodexListed[];
+  if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
+  if (p.kind === 'codex' && !DEMO) {
+    const who = codexLister();
+    if (who !== undefined) codexListed = await codexModelList(who).catch(() => []);
+    ids.push(...codexListed.map((m) => m.id));
+  }
   if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
   const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
-  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? (p.kind === 'openrouter' ? id : short(id)) }));
-  modelCache.set(p.id, { at: Date.now(), models });
+  const optionsOf = (id: string): OptionDescriptor[] | undefined => {
+    if (p.kind === 'claude') return claudeOptions(id);
+    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
+    const listed = codexListed.find((m) => m.id === id);
+    return listed ? codexOptions(listed) : undefined;
+  };
+  const models = [...new Set(ids)].map((id): Model => {
+    const listed = codexListed.find((m) => m.id === id);
+    const options = optionsOf(id);
+    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === id)?.label : undefined;
+    return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
+  });
+  modelCache.set(cacheKey, { at: Date.now(), models });
   return models;
 }
 
-export async function allModels(): Promise<Model[]> {
-  const lists = await Promise.all(listProviders().map((p) => providerModels(p)));
+// ---- ACP agents (acpagents.ts, acpprobe.ts) ----
+
+/** Demo (TASKDESK_DEMO=1): sample models and a thought_level option, so the picker shows ACP agents without installs. */
+const DEMO_ACP: Record<string, { id: string; label: string }[]> = {
+  kiro: [{ id: 'auto', label: 'Auto' }, { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5' }],
+  cursor: [{ id: 'auto', label: 'Auto' }, { id: 'composer-3', label: 'Composer 3' }, { id: 'gpt-5.5', label: 'GPT-5.5' }],
+  gemini: [{ id: 'gemini-4-pro', label: 'Gemini 4 Pro' }, { id: 'gemini-4-flash', label: 'Gemini 4 Flash' }],
+  opencode: [{ id: 'opencode/big-pickle', label: 'Big Pickle' }, { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5' }],
+};
+function demoAcpOptions(model: string): OptionDescriptor[] {
+  const levels = /flash|haiku|auto|pickle/.test(model) ? ['low', 'medium'] : ['low', 'medium', 'high', 'max'];
+  const level: OptionDescriptor = {
+    id: 'thought_level',
+    label: 'Thinking', // i18n-ignore: the agent's own word
+    type: 'select',
+    role: 'reasoning',
+    options: levels.map((l) => ({ id: l, label: l.charAt(0).toUpperCase() + l.slice(1), ...(l === 'medium' ? { isDefault: true } : {}) })),
+  };
+  const mode: OptionDescriptor = { id: 'mode', label: 'Mode', type: 'select', options: [{ id: 'code', label: 'Code', isDefault: true }, { id: 'architect', label: 'Architect' }] }; // i18n-ignore: the agent's own words
+  return [level, mode];
+}
+/** The models the person's sessions of an agent reported (demo: the samples). */
+function acpModelsOf(p: Provider, person: string | null | undefined): { id: string; label: string }[] {
+  if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
+  return learnedAll(person)[p.agent ?? '']?.models ?? [];
+}
+/** Drops a provider's cached model lists (every person's for an ACP agent). */
+const dropModels = (id: string) => {
+  for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
+};
+
+/** An ACP provider's status: installed, signed in (its own check, else one short session), its models. */
+async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
+  if (!acpBin(spec)) return { ...base, ready: false, status: notInstalled(spec) };
+  const loginCommand = acpLoginCommand(spec);
+  // A shared server starts the agent as a person only once they use it (signed in, added it, ran a task on it).
+  if (!mayProbe(spec, person)) return { ...base, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
+  const r = await probe(spec, person);
+  dropModels(p.id);
+  if (r.ok) return { ...base, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  return { ...base, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
+}
+
+export async function allModels(person?: string | null): Promise<Model[]> {
+  const lists = await Promise.all(listProviders().map((p) => providerModels(p, person)));
   return lists.flat();
 }
 
@@ -806,7 +921,9 @@ export async function allModels(): Promise<Model[]> {
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
   const engine = engineOf(p);
-  const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, ...(info.signIn ? { signIn: info.signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  const signIn = p.kind === 'acp' ? agentSpec(p.agent)?.label : info.signIn;
+  const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, ...(signIn ? { signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  if (DEMO && p.kind === 'acp') return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p, person).length} models` };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =
@@ -855,6 +972,11 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     const ok = r.ok && !/not logged in/i.test(r.out);
     const usage = ok ? await readCodexUsage(bin, person) : [];
     return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
+  }
+  if (p.kind === 'acp') {
+    const spec = agentSpec(p.agent);
+    if (!spec) return { ...base, ready: false, status: 'Unknown agent' };
+    return acpStatus(p, spec, base, person);
   }
   if (p.kind === 'antigravity') {
     const bin = agyBin();

@@ -32,6 +32,24 @@ final class Store: ObservableObject {
     @Published var fetched = false
     /// True from opening the app until the list from the Mac is in: the list on screen may be old.
     @Published var updating = false
+    /// When the last list came in from the server (nil before the first): while no new one comes in, the list
+    /// says how old it is (`staleSince`), so an old copy never looks current.
+    @Published private(set) var listAt: Date?
+
+    /// The time of the list on screen when it is old: no new list since the app opened (or the server is away) and the
+    /// one shown is older than `staleAfter`. nil: the list is current, or there is none yet.
+    nonisolated static func staleSince(listAt: Date?, waiting: Bool, now: Date = Date()) -> Date? {
+        guard waiting, let at = listAt, now.timeIntervalSince(at) > staleAfter else { return nil }
+        return at
+    }
+    nonisolated static let staleAfter: TimeInterval = 60
+    func staleSince(now: Date = Date()) -> Date? {
+        #if DEBUG
+        // Screenshots (scripts/ios-shots.sh): the note for a list from 8 hours ago.
+        if UserDefaults.standard.string(forKey: "demoStaleList") != nil { return now.addingTimeInterval(-8 * 3600) }
+        #endif
+        return Store.staleSince(listAt: listAt, waiting: updating || offline, now: now)
+    }
 
     /// Who the phone acts as (from /api/me); nil until known.
     @Published var me: Me?
@@ -113,7 +131,7 @@ final class Store: ObservableObject {
     func pair(_ p: Pairing) {
         p.save()
         pairing = p
-        server = []; local = [:]; tasks = []; resetList()
+        server = []; local = [:]; tasks = []; resetList(); listAt = nil
         me = nil; people = [:]
         loaded = false
         fetched = false
@@ -131,7 +149,7 @@ final class Store: ObservableObject {
         Pairing.clear(after: told)
         PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the pairing
         pairing = nil
-        server = []; local = [:]; tasks = []; resetList()
+        server = []; local = [:]; tasks = []; resetList(); listAt = nil
         me = nil; people = [:]
     }
 
@@ -264,6 +282,7 @@ final class Store: ObservableObject {
             error = nil
             if offline { offline = false }
             updating = false
+            listAt = Date()
             ok = true
         } catch {
             self.error = error.localizedDescription

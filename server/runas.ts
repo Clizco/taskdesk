@@ -17,10 +17,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { RelayChild } from './relaychild.ts';
+import { WRAPPER_MODES } from './acpagents.ts';
 
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
-export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
+/** `acp-<id>`: one mode per pinned ACP agent (acpagents.ts AGENTS); the wrapper starts its fixed root-owned file. */
+export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
 /** `relay`: mode claude under the relay (the session outlives the service; attach with attachCommand). */
 export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean };
@@ -31,7 +33,7 @@ const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
 const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
-const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
+const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
 /** Modes that may run under the relay (the wrapper's --relay). */
 const RELAY_MODES = new Set<RunAsMode>(['claude', 'codex', 'agy']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;

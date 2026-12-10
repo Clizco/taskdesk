@@ -356,5 +356,13 @@
   "{n} of {total}": "{n} von {total}",
   "{open} open, {fixed} fixed": "{open} offen, {fixed} behoben",
   "{share} of cost": "{share} der Kosten",
-  "{time} before": "{time} vorher"
+  "{time} before": "{time} vorher",
+  "Ordering": "Reihenfolge",
+  "Manual": "Manuell",
+  "Due date": "Fälligkeit",
+  "Created": "Erstellt",
+  "Updated": "Geändert",
+  "Group the to-dos": "To-dos gruppieren",
+  "By due date": "Nach Fälligkeit",
+  "By priority": "Nach Priorität"
 }

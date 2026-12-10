@@ -220,3 +220,16 @@ test('Linux desktop reads a provider key through the kit file store', { skip: pr
   `);
   assert.deepEqual(result, { matches: true, keyInCommand: false });
 });
+
+test('the nightly care task made before any model moves to the provider set up later (no "Claude login expired")', () => {
+  const r = run({ TASKDESK_SECRET_OPENROUTER_API_KEY: 'or-secret' }, [OR], `
+const store = await import('./store.ts');
+const retro = await import('./retro.ts');
+const t = store.createTask({ prompt: 'nightly', cwd: process.env.HOME, model: 'opus', title: 'Nightly care' });
+const moved = retro.modelFix(store.getTask(t.id), null);
+const again = retro.modelFix(store.getTask(t.id), null);
+const after = store.getTask(t.id);
+console.log(JSON.stringify({ moved, again, provider: after.provider, model: after.model }));
+`);
+  assert.deepEqual(r, { moved: true, again: false, provider: 'openrouter', model: 'z-ai/glm-5.4' });
+});

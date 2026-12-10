@@ -3,7 +3,7 @@
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
-//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (person only)
+//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -14,7 +14,10 @@
 //                                              a new message from someone else starts the thread's session (research + draft)
 //   GET    /api/inbox/threads/:id              the whole thread
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
-//   POST   /api/inbox/threads/:id/send         { text? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
+//   POST   /api/inbox/threads/:id/gmail        { op: star|unstar|trash|untrash|labels, add?, remove? } the person's own, in Gmail
+//   GET    /api/inbox/threads/:id/labels       the channel's Gmail labels (?fresh=1)
+//   GET    /api/inbox/threads/:id/mail         the mail as it looks (HTML with proxied images, recipients, files, labels)
+//   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now
@@ -22,16 +25,17 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { gmailInCode, gmailLabels, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send, stop } from '../runner.ts';
+import { imageLinks } from '../mailimg.ts';
 import { userName } from '../settings.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createTask, getTask, updateTask, type Task } from '../store.ts';
+import { createTask, getTask, listTasks, onChange, updateTask, type Task } from '../store.ts';
 import { getProvider, listProviders, providerModels } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
@@ -49,7 +53,7 @@ export async function draftModel(person: string | null, auto: AutoDraft = autoOf
   const id = auto.provider && providers.some((p) => p.id === auto.provider) ? auto.provider : defaultProvider(person, providers).provider;
   const p = getProvider(id);
   if (auto.model && (!auto.provider || auto.provider === id)) return { provider: p.id, model: auto.model };
-  const listed = p.models.length ? p.models : await providerModels(p).then((m) => m.map((x) => x.id), () => [] as string[]);
+  const listed = p.models.length ? p.models : await providerModels(p, person).then((m) => m.map((x) => x.id), () => [] as string[]);
   return { provider: p.id, model: cheapModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? 'sonnet' };
 }
 
@@ -166,8 +170,7 @@ export function register(router: Router) {
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
-        // The person's own words only: a message an agent read must never be able to change what gets archived.
-        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the sorting rules.' });
+        // The person or any of their agents (the person's choice: agents do everything a person can).
         return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
@@ -212,11 +215,30 @@ export function register(router: Router) {
           const t = findThread(person, id);
           return t ? json(res, 200, t) : json(res, 404, { error: 'No such thread' });
         }
+        // The mail as it looks (HTML, recipients, attachments), read from Gmail when the person opens the thread.
+        if (parts[4] === 'mail' && parts.length === 5 && method === 'GET') {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          const mail = await readMailInCode(person, t, src);
+          // Remote images load through Taskdesk (mailimg.ts): each address of the mail signed for this person.
+          return json(res, 200, mail.ok && mail.messages ? { ...mail, messages: mail.messages.map((m) => (m.html ? { ...m, images: imageLinks(person, m.html) } : m)) } : mail);
+        }
+        // Star, trash and labels in Gmail itself (the person's own click; never an agent's).
+        if ((parts[4] === 'gmail' && method === 'POST') || (parts[4] === 'labels' && method === 'GET')) {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          if (parts[4] === 'labels') return json(res, 200, await gmailLabels(person, src, url.searchParams.get('fresh') === '1'));
+          if (by === 'agent') return json(res, 403, { error: 'Only the person stars, trashes or labels a mail.' });
+          const body = await readBody(req);
+          const op = body.op as GmailOp;
+          if (!['star', 'unstar', 'trash', 'untrash', 'labels'].includes(op)) return json(res, 400, { error: 'Unknown action' });
+          const r = await gmailInCode(person, t, src, op, body.add, body.remove);
+          return r.ok ? json(res, 200, { ok: true }) : json(res, 400, { error: r.error ?? 'Gmail did not take it' });
+        }
         if (parts.length === 4 && method === 'POST') {
           const body = await readBody(req);
-          // A conversation's own agent sorts its own conversation, never another one (a mail it read could ask it to).
-          const own = by === 'agent' && ctx.via ? threadOfTask(person, ctx.via) : undefined;
-          if (own && own.id !== id && body.state !== undefined) return json(res, 403, { error: 'A conversation\'s agent sorts only its own conversation.' });
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           await mirror(person, was, t);
@@ -227,6 +249,8 @@ export function register(router: Router) {
             const put = t.task ? getTask(t.task) : undefined;
             if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
           }
+          // Snooze and its session's reminder are one: the session hides until the same time, or comes back with it.
+          if (by === 'person' && body.snoozeUntil !== undefined) snoozeSession(t);
           // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.
           if (by === 'agent') syncSoon(person, research);
           return json(res, 200, t);
@@ -238,11 +262,27 @@ export function register(router: Router) {
         if (parts[4] === 'send' && method === 'POST') {
           if (by === 'agent') return json(res, 403, { error: 'Only the person sends a draft (their Send). Send it yourself with the connector, then report it with /sent.' });
           const was = stateOf(findThread(person, id));
-          const { thread, source } = requestSend(person, id, (await readBody(req)).text);
+          const body = await readBody(req);
+          // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
+          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files };
+          if (how.mode === 'forward') {
+            const cur = findThread(person, id);
+            const src = cur && readInbox(person).sources.find((s) => s.id === cur.source);
+            if (!cur || !src) return json(res, 404, { error: 'No such thread' });
+            if (src.channel !== 'email' || !sendsInCode(src)) return json(res, 400, { error: 'Forward works for mail read through a Gmail connector.' });
+            if (typeof how.to !== 'string' || !how.to.includes('@')) return json(res, 400, { error: 'Name who to forward it to.' });
+            const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+            const r = await sendInCode(person, sendInput(cur, src, text, how));
+            if (!r.ok) return json(res, 400, { error: r.error ?? 'Could not forward' });
+            const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
+            // Attachments too big to go along: the app names them.
+            return json(res, 200, r.skipped?.length ? { ...sent, skipped: r.skipped } : sent);
+          }
+          const { thread, source } = requestSend(person, id, body.text);
           if (sendsInCode(source)) {
             // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
             const text = thread.draft!.text;
-            const r = await sendInCode(person, sendInput(thread, source, text));
+            const r = await sendInCode(person, sendInput(thread, source, text, how));
             const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
             await mirror(person, was, after);
             return json(res, 200, after);
@@ -280,6 +320,61 @@ export function register(router: Router) {
   });
 }
 
+/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
+export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task) return;
+  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
+  if ((task.remindAt ?? null) === until) return;
+  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
+  else if (task.remindAt) updateTask(task.id, { remindAt: null });
+}
+
+/**
+ * A conversation and its session always go together, also when the person acts on the session (its Archive, Later,
+ * Unarchive, a reminder that fires; the task list, the iPhone, an agent): the conversation follows, in the Inbox and in
+ * the real mailbox (`mirror`). The other way round is in the thread route above (Done, snooze). Only changes count
+ * (`seen`), so a thread the sync put in Done on its own leaves its session as it is.
+ */
+type Seen = { archived: boolean; remindAt: number | null };
+const seen = new Map<string, Seen>();
+const seenOf = (task: Task): Seen => ({ archived: task.status === 'archived', remindAt: task.remindAt && task.remindAt > Date.now() ? task.remindAt : null });
+
+export function followSession(task: Task, was: Seen | undefined, now = Date.now()): Parameters<typeof updateThread>[2] | null {
+  const person = task.owner ?? null;
+  const t = threadOfTask(person, task.id);
+  if (!t || !was) return null;
+  const is = seenOf(task);
+  const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
+  if (is.archived && !was.archived) return t.state === 'done' && !t.snoozeUntil ? null : { state: 'done', unread: false, snoozeUntil: null };
+  if (!is.archived && was.archived && t.state === 'done' && !snoozed) return { state: t.draft ? 'draft' : 'needs', ...(t.snoozeUntil ? { snoozeUntil: null } : {}) };
+  if (is.remindAt && is.remindAt !== was.remindAt && is.remindAt !== t.snoozeUntil) return { snoozeUntil: is.remindAt };
+  if (!is.remindAt && was.remindAt && snoozed && !is.archived) return { snoozeUntil: null, unread: true, ...(t.state === 'done' ? { state: t.draft ? 'draft' : 'needs' } : {}) };
+  return null;
+}
+
+export function pairSessions() {
+  for (const task of listTasks()) if (task.channel === 'inbox') seen.set(task.id, seenOf(task));
+  onChange((msg) => {
+    const m = msg as { type?: string; task?: Task };
+    if (m.type !== 'task' || m.task?.channel !== 'inbox') return;
+    const task = m.task;
+    const was = seen.get(task.id);
+    seen.set(task.id, seenOf(task));
+    try {
+      const fields = followSession(task, was);
+      if (!fields) return;
+      const person = task.owner ?? null;
+      const t = threadOfTask(person, task.id)!;
+      const before = stateOf(t);
+      const after = updateThread(person, t.id, fields, 'person');
+      void mirror(person, before, after).catch(() => {});
+    } catch (e) {
+      console.error(`[inbox] pair ${task.id}: ${(e as Error).message}`);
+    }
+  });
+}
+
 /** Snoozed threads come back when their time is up (every minute, for every person); the channels are read every 2 minutes. */
 export function startInboxTimer() {
   const tick = () => {
@@ -294,5 +389,6 @@ export function startInboxTimer() {
     }
   };
   setInterval(tick, 60_000).unref();
+  pairSessions();
   startInboxSync(research);
 }

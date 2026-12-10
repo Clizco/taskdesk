@@ -138,7 +138,6 @@ test('views, order, snooze and neighbours', () => {
   assert.throws(() => rules.cleanState('open'));
   assert.equal(rules.cleanLevel(undefined), 1);
   assert.throws(() => rules.cleanLevel(5));
-  assert.ok(rules.snoozeChoices(Date.now()).every((c) => c.until > Date.now()));
 });
 
 test('Slack sub-threads show under the message they answer', () => {
@@ -306,6 +305,13 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   // An agent's recipient is never used for a send in code.
   const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'once@example.com', connector: 'google-once' })).body.source;
   assert.equal('to' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x'), false);
+  // The person's own compose: mode, a message of this thread only, typed recipients on one line.
+  const own = sync.sendInput({ ext: 'g1', messages: [{ id: 'm9', from: 'A', at: 1, text: 'x' }] }, mail, 'x', { mode: 'forward', msg: 'm9', to: 'boss@example.com\r\nBcc: evil@example.com', cc: ' ' });
+  assert.deepEqual([own.mode, own.msg, own.to, 'cc' in own], ['forward', 'm9', 'boss@example.com Bcc: evil@example.com', false]);
+  assert.equal('msg' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'elsewhere' }), false);
+  // A forward's kept attachments: whole numbers only, once each; not for a reply.
+  assert.deepEqual(sync.sendInput({ ext: 'g1', messages: [] }, mail, '', { mode: 'forward', to: 'b@example.com', files: [2, 0, 2, -1, 1.5, '3', 500] }).files, [2, 0]);
+  assert.equal('files' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { mode: 'reply', files: [0] }), false);
   // A send stopped in the middle (a restart) does not block Send for ever.
   inbox.updateThread(null, th.id, { draft: 'again' }, 'person');
   inbox.requestSend(null, th.id);
@@ -314,8 +320,8 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   assert.equal(again.thread.draft!.state, 'sending');
 });
 
-test('sorting rules: only the person writes them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
-  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 403, 'an agent (a mail it read) never changes them');
+test('sorting rules: the person and their agents write them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
+  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 200, 'an agent changes them too');
   const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });
   assert.equal(set.status, 200);
   assert.equal((await api('GET', '/api/inbox')).body.rules, '## Archive\n- Newsletters and sign-in codes');
@@ -337,12 +343,12 @@ test('sorting rules: only the person writes them, every agent reads them, automa
   const out = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: [...many, { ext: 'person1', people: ['Ann'], messages: [{ id: 'p1a', from: 'Ann', fromMe: false, at: 21, text: 'Hi' }] }] }]);
   assert.equal(out.length, sync.MAX_SESSIONS);
   assert.equal(out[0].triage, undefined, 'the person first');
-  // A conversation's own agent sorts only its own conversation.
+  // A conversation's agent may also sort another conversation.
   const { createTask } = await import('./store.ts');
   const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'News' } as never);
   inbox.linkThreadTask(null, t.id, task.id);
   const other = inbox.readInbox(null).threads.find((x) => x.ext === 'person1')!;
-  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 403);
+  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'fyi' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   await api('POST', '/api/inbox/rules', { rules: '' });
   assert.equal(inbox.rulesOf(null), '');
@@ -514,4 +520,49 @@ test('a reply that only turns on the person\'s choice gets the likeliest draft, 
   assert.match(note, /other answer into its \\"note\\"|other answer into its "note"/);
   assert.match(note, /nothing goes out before Tim presses Send/);
   assert.match(note, /cannot answer alone \(a fact only Tim knows, a price, contract or legal promise, missing access\)/);
+});
+
+test('a conversation and its session go together: Done and Archive, snooze and Later, both ways', async () => {
+  const { pairSessions } = await import('./routes/inbox.ts');
+  const { createTask, updateTask } = await import('./store.ts');
+  pairSessions();
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'telegram', account: 'pair' })).body.source;
+  inbox.upsertThread(null, { source: src.id, ext: 'pair1', people: ['Ann'], messages: [{ id: 'pair1a', from: 'Ann', at: 10, text: 'Hi' }] });
+  const t = () => inbox.readInbox(null).threads.find((x) => x.ext === 'pair1')!;
+  const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'Ann' } as never);
+  inbox.linkThreadTask(null, t().id, task.id);
+  updateTask(task.id, { status: 'input' }); // seen once
+
+  // Snooze in the Inbox: the session gets the same reminder; removing it removes both.
+  const until = Date.now() + 3_600_000;
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: until });
+  assert.equal(getTask(task.id)!.remindAt, until);
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: null });
+  assert.equal(getTask(task.id)!.remindAt ?? null, null);
+
+  // Later on the session: the conversation is snoozed to the same time; the reminder fires: both are back.
+  const later = Date.now() + 7_200_000;
+  updateTask(task.id, { remindAt: later });
+  assert.equal(t().snoozeUntil, later);
+  updateTask(task.id, { remindAt: null });
+  assert.equal(t().snoozeUntil, undefined);
+  assert.equal(t().unread, true);
+
+  // Archive on the session: the conversation is Done; Unarchive brings it back.
+  updateTask(task.id, { status: 'archived' });
+  assert.equal(t().state, 'done');
+  updateTask(task.id, { status: 'input' });
+  assert.equal(t().state, 'needs');
+
+  // Done in the Inbox archives the session; back from Done brings it back.
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'done' });
+  assert.equal(getTask(task.id)!.status, 'archived');
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'needs' });
+  assert.equal(getTask(task.id)!.status, 'input');
+
+  // Snoozing a Done conversation: the session comes out of the archive with the reminder, the thread stays snoozed.
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'done' });
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: until });
+  assert.equal(getTask(task.id)!.remindAt, until);
+  assert.equal(t().snoozeUntil, until);
 });

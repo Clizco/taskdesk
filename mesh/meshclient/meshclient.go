@@ -134,10 +134,19 @@ func (n *Node) Close() error {
 // without this call it stays on a network that is gone until it is restarted. ifName is the new default interface
 // ("wlan0", "rmnet0", "en0", "pdp_ip0") and gateway its gateway (Android only), "" when not known.
 func (n *Node) NetworkChanged(ifName, gateway string) {
-	setDefaultRoute(ifName, gateway)
+	SetDefaultRoute(ifName, gateway)
 	if nm, ok := n.ts.Sys().NetMon.GetOK(); ok {
 		nm.InjectEvent()
 	}
+}
+
+// SetDefaultRoute records the device's default interface (and gateway, Android) without a running node. The record
+// is the process's, not the node's (tailscale's netmon keeps it), and a new node binds its sockets to that interface:
+// a phone that changed its network while its node was stopped (the app in the background) must tell it before the
+// next start, else that node binds to the interface that is gone and never reaches its coordination server
+// ("tsnet.Up: context deadline exceeded").
+func SetDefaultRoute(ifName, gateway string) {
+	setDefaultRoute(ifName, gateway)
 }
 
 // IP is the node's own mesh address (empty while it has none).

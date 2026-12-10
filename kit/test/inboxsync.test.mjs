@@ -229,6 +229,43 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
+test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const th = { messages: [
+    { id: 'a', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Erste Mail') }, headers: [h('From', 'Jane <jane@example.com>'), h('To', 'me@example.com, max@example.com'), h('Subject', 'Pilot'), h('Date', 'Mon, 1 Dec 2026 10:00:00 +0100'), h('Message-ID', '<a@mail>')] } },
+    { id: 'c', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Zweite') }, headers: [h('From', 'Max <max@example.com>'), h('To', 'me@example.com'), h('Cc', 'jane@example.com'), h('Subject', 'Re: Pilot'), h('Message-ID', '<c@mail>')] } },
+  ] }
+  const dec = r => Buffer.from(r.raw, 'base64url').toString('utf8')
+  const body = r => Buffer.from(dec(r).split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+  const one = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'reply' })
+  assert.deepEqual([one.to, one.cc], [['Max <max@example.com>'], []])
+  const picked = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a' })
+  assert.deepEqual([picked.to, picked.cc], [['Jane <jane@example.com>'], ['max@example.com']])
+  assert.match(dec(picked), /^In-Reply-To: <a@mail>$/m)
+  const typed = s.gmailReply(th, 'me@example.com', 'ok', 'boss@example.com', { cc: 'x@example.com, me@example.com' })
+  assert.deepEqual([typed.to, typed.cc], [['boss@example.com'], ['x@example.com']])
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'fyi', undefined, { mode: 'forward' }), /forward it to/)
+  const fwd = s.gmailReply(th, 'me@example.com', 'FYI', 'boss@example.com', { mode: 'forward', msg: 'a' })
+  assert.match(dec(fwd), /^Subject: Fwd: Pilot$/m)
+  assert.deepEqual(fwd.cc, [])
+  assert.match(body(fwd), /^FYI\r\n\r\n---------- Forwarded message ---------\r\nFrom: Jane <jane@example.com>\r\nDate: Mon, 1 Dec 2026/)
+  assert.match(body(fwd), /Erste Mail$/)
+})
+
+test('mailParts: HTML, plain text, attachments and inline images apart', () => {
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const p = s.mailParts({ mimeType: 'multipart/mixed', parts: [
+    { mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: b('hi') } }, { mimeType: 'text/html', body: { data: b('<p>hi<img src="cid:logo"></p>') } }] },
+    { mimeType: 'image/png', filename: 'logo.png', headers: [{ name: 'Content-ID', value: '<logo>' }, { name: 'Content-Disposition', value: 'inline' }], body: { attachmentId: 'A1', size: 900 } },
+    { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [{ name: 'Content-Disposition', value: 'attachment' }], body: { attachmentId: 'A2', size: 52000 } },
+  ] })
+  assert.equal(p.text, 'hi')
+  assert.match(p.html, /cid:logo/)
+  assert.deepEqual(p.inline.map(x => [x.cid, x.id]), [['logo', 'A1']])
+  assert.deepEqual(p.files, [{ name: 'Vertrag.pdf', size: 52000, mime: 'application/pdf', id: 'A2' }])
+})
+
 test('sendReply: Gmail into the same thread, Slack always as a thread reply, errors named', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
@@ -264,6 +301,54 @@ test('sendReply: Gmail into the same thread, Slack always as a thread reply, err
   assert.match((await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't9', text: 'x' }, { fetcher: down, dir })).error, /^Not sure it went out .*Check the conversation/)
   const hang = async (url, init) => { if (new URL(url).pathname.endsWith('/chat.postMessage')) throw new Error('The operation was aborted due to timeout'); return fetcher(url, init) }
   assert.match((await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: '100.5', text: 'x' }, { fetcher: hang, dir })).error, /^Not sure it went out/)
+})
+
+test('sendReply forward: the original attachments go along (the kept ones), through the upload address', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const h = (n, v) => ({ name: n, value: v })
+  const big = s.MAX_FORWARD + 1
+  const msg = { id: 'm1', labelIds: ['INBOX'], payload: { mimeType: 'multipart/mixed', headers: [h('From', 'Jane <jane@example.com>'), h('Subject', 'Vertrag'), h('Message-ID', '<m1@x>')], parts: [
+    { mimeType: 'text/plain', body: { data: b('Anbei') } },
+    { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A1', size: 9 } },
+    { mimeType: 'image/png', filename: 'Grüße.png', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A2', size: 4 } },
+    { mimeType: 'video/mp4', filename: 'huge.mp4', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A3', size: big } },
+  ] } }
+  const sent = []
+  const fetched = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com' })
+    if (u.pathname.endsWith('/threads/t1')) return ok({ messages: [msg] })
+    const att = u.pathname.match(/attachments\/(A\d)$/)
+    if (att) { fetched.push(att[1]); return ok({ data: b(att[1] === 'A1' ? '%PDF-1.4' : 'PNG!') }) }
+    if (u.pathname.endsWith('/messages/send')) { sent.push([u.pathname, u.search, init.headers['content-type'], String(init.body)]); return ok({ id: 's1', threadId: 't1' }) }
+    return new Response('{}', { status: 404 })
+  }
+  const r = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: 'FYI', mode: 'forward', to: 'boss@example.com' }, { fetcher, dir })
+  assert.deepEqual([r.ok, r.files, r.skipped], [true, 2, ['huge.mp4']])
+  assert.deepEqual(fetched, ['A1', 'A2'])
+  const [p, q, type, body] = sent[0]
+  assert.match(p, /^\/upload\/gmail\/v1\/users\/me\/messages\/send$/)
+  assert.equal(q, '?uploadType=multipart')
+  assert.match(type, /^multipart\/related/)
+  assert.match(body, /\{"threadId":"t1"\}/)
+  assert.match(body, /Content-Type: multipart\/mixed; boundary="td-/)
+  assert.match(body, /Content-Disposition: attachment; filename="Vertrag.pdf"/)
+  assert.match(body, /filename\*=UTF-8''Gr%C3%BC%C3%9Fe\.png/)
+  assert.ok(body.includes(Buffer.from('%PDF-1.4').toString('base64')))
+  // Only the kept ones: the person took the PDF out.
+  fetched.length = 0
+  sent.length = 0
+  const kept = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: '', mode: 'forward', to: 'boss@example.com', files: [1] }, { fetcher, dir })
+  assert.deepEqual([kept.files, kept.skipped, fetched], [1, undefined, ['A2']])
+  // None kept: a plain message again, no upload.
+  sent.length = 0
+  await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: 'x', mode: 'forward', to: 'boss@example.com', files: [] }, { fetcher, dir })
+  assert.equal(sent[0][0], '/gmail/v1/users/me/messages/send')
 })
 
 test('gmailReply never addresses the person: on their own newest message it goes to its recipients', () => {
@@ -449,4 +534,31 @@ test('Gmail first run: only MIRROR_FETCH_FIRST unknown inbox threads; mirror lab
   const flaky = async (url, init) => (++n === 1 ? quota403() : new Response('{}', { status: 200 }))
   assert.deepEqual(await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: flaky, dir, clock: tm.clock, sleep: tm.sleep }), { ok: true })
   assert.equal(n, 2)
+})
+
+test('gmailChange / gmailAction: star, trash and labels on the thread; only the person\'s own labels', async () => {
+  assert.deepEqual(s.gmailChange({ op: 'star' }), { addLabelIds: ['STARRED'] })
+  assert.deepEqual(s.gmailChange({ op: 'unstar' }), { removeLabelIds: ['STARRED'] })
+  assert.deepEqual(s.gmailChange({ op: 'labels', add: ['Label_1', 'INBOX', 'TRASH', 'x y'], remove: ['Label_2', 'Label_1', 'SPAM'] }), { addLabelIds: ['Label_1'], removeLabelIds: ['Label_2'] })
+  assert.equal(s.gmailChange({ op: 'labels', add: ['INBOX'] }), null)
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const calls = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    calls.push([init.method ?? 'GET', u.pathname, init.body ? JSON.parse(init.body) : null])
+    if (u.pathname.endsWith('/labels')) return new Response(JSON.stringify({ labels: [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'Label_9', name: 'Zoo', type: 'user' }, { id: 'Label_3', name: 'Kunden', type: 'user', color: { backgroundColor: '#16a765' } }] }), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const base = { connector: 'google-work', account: 'me@example.com' }
+  assert.deepEqual(await s.gmailAction({ ...base, op: 'list' }, { fetcher, dir }), { ok: true, labels: [{ id: 'Label_3', name: 'Kunden', color: '#16a765' }, { id: 'Label_9', name: 'Zoo' }] })
+  assert.deepEqual(await s.gmailAction({ ...base, ext: 't1', op: 'star' }, { fetcher, dir }), { ok: true })
+  assert.deepEqual(calls.at(-1), ['POST', '/gmail/v1/users/me/threads/t1/modify', { addLabelIds: ['STARRED'] }])
+  await s.gmailAction({ ...base, ext: 't1', op: 'trash' }, { fetcher, dir })
+  assert.deepEqual(calls.at(-1).slice(0, 2), ['POST', '/gmail/v1/users/me/threads/t1/trash'])
+  await s.gmailAction({ ...base, ext: 't1', op: 'untrash' }, { fetcher, dir })
+  assert.deepEqual(calls.at(-1).slice(0, 2), ['POST', '/gmail/v1/users/me/threads/t1/untrash'])
+  assert.equal((await s.gmailAction({ ...base, ext: 't1', op: 'labels', add: ['INBOX'] }, { fetcher, dir })).ok, false)
+  assert.equal((await s.gmailAction({ connector: 'gone', ext: 't1', op: 'star' }, { fetcher, dir })).unsupported, true)
 })

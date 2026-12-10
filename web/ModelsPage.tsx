@@ -6,11 +6,12 @@
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
-import { api, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
-import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
+import { ModelPicker } from './ModelPicker.tsx';
+import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
@@ -329,7 +330,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     return (
       <div key={p.id} className="mrow">
         <div className="mrow-main">
-          <Logo kind={p.kind} size={16} />
+          <Logo kind={logoKey(p)} size={16} />
           <span className="mrow-name">{p.name}</span>
           {p.name !== kindLabel && <span className="muted small">{tr(kindLabel ?? "")}</span>}
           <span className={`badge ${st.tone}`}>{st.text}</span>
@@ -457,7 +458,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <span className="rowmenu">
             <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('The model new tasks start on · M')} aria-haspopup="dialog">
               {current && (() => {
-                const kind = providers.find((p) => p.id === current.provider)?.kind ?? cached.providerKind(current.provider);
+                const prov = providers.find((p) => p.id === current.provider);
+                const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
                 return kind ? <Logo kind={kind} size={14} /> : null;
               })()}
               {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>

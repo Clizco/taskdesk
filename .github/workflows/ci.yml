@@ -9,15 +9,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
 # them as they are.
 jobs:
-  # Which parts a PR touches: the desktop app jobs (7 to 11 min each) run on a PR only when it changes what they build
-  # or test. A push to master runs every job, so a change the list misses still shows there. A skipped job counts as
-  # passed for the merge (branch protection and kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
+  # Which parts a PR touches. The desktop app jobs (7 to 18 min each) run only on master, after the merge: a PR waits
+  # only for the core checks (the required ones: typecheck/test/build, server mode, secret and private data scans).
+  # A push to master runs every job. A skipped job counts as passed for the merge (branch protection and
+  # kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
   # `scripts/build-desktop.mjs --fingerprint` reads and the scripts the desktop jobs run.
   changes:
     name: Changed parts
@@ -109,7 +112,8 @@ jobs:
     # public repository).
     name: Swift helpers (macOS)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    # Only on master, after the merge, like the desktop jobs: macOS runners are few and PRs wait only for the core.
+    if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -129,7 +133,7 @@ jobs:
   windows:
     name: Desktop app (Windows)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     steps:
@@ -209,7 +213,7 @@ jobs:
   mac-cua:
     name: Desktop app (Mac) Cua Driver
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
     # GitHub's own macOS runner (free for a public repository): its account is an admin, as on a person's Mac, so the
     # install into /Applications runs for real.
     runs-on: macos-latest
@@ -237,7 +241,7 @@ jobs:
     # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 30
     strategy:

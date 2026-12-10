@@ -32,9 +32,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A daily run and a release's run must not cancel each other.
-  group: mac-update-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. Daily and release runs: a group per run, so none waits behind or cancels
+  # another; every run finishes (scripts/merge-queue/README.md).
+  group: mac-update-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   update:

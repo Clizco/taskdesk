@@ -70,6 +70,9 @@ import dev.taskdesk.mobile.TodoRules
 import dev.taskdesk.mobile.api.TodoGroup
 import java.time.Instant
 import java.time.ZoneOffset
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 
 /** What the To-dos page does. `save`: null id = a new to-do. */
 class TodoActions(
@@ -110,6 +113,8 @@ fun TodosScreen(
     val prefs = LocalContext.current.getSharedPreferences("todos", android.content.Context.MODE_PRIVATE)
     var folded by remember { mutableStateOf(prefs.getStringSet("folded", emptySet()).orEmpty().toSet()) }
     fun fold(b: String) { folded = if (b in folded) folded - b else folded + b; prefs.edit().putStringSet("folded", folded).apply() }
+    // By due date (default) or by priority (web/todos.ts `todos:by`), on this device.
+    var byPrio by remember { mutableStateOf(prefs.getString("by", "due") == "priority") }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var newGroup by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<TodoGroup?>(null) }
@@ -135,15 +140,25 @@ fun TodosScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(tr("Nothing to do."), color = p.inkFaint) }
                 return@Column
             }
-            val byBucket = shown.groupBy { TodoRules.bucket(it.due) }
+            if (shown.isNotEmpty()) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    listOf(false, true).forEachIndexed { n, prio ->
+                        SegmentedButton(
+                            selected = byPrio == prio, onClick = { byPrio = prio; prefs.edit().putString("by", if (prio) "priority" else "due").apply() },
+                            shape = SegmentedButtonDefaults.itemShape(n, 2), icon = {},
+                        ) { Text(if (prio) tr("By priority") else tr("By due date"), maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+            val byBucket = shown.groupBy { if (byPrio) TodoRules.prioBucket(it.priority) else TodoRules.bucket(it.due) }
             LazyColumn(Modifier.fillMaxSize()) {
-                TodoRules.BUCKETS.forEach { b ->
+                (if (byPrio) TodoRules.PRIO_BUCKETS else TodoRules.BUCKETS).forEach { b ->
                     val rows = byBucket[b] ?: return@forEach
                     val isFolded = b in folded
                     item(key = "h-$b") {
                         // A tap folds the bucket; folded, it shows its count (the iPhone's heads).
                         Row(Modifier.fillMaxWidth().clickable { fold(b) }.padding(start = 12.dp, top = 12.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val tint = if (b == "Overdue") p.danger else p.inkFaint
+                            val tint = if (b == "Overdue" || b == "Urgent") p.danger else p.inkFaint
                             Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) tr("Unfold") else tr("Fold"), tint = tint, modifier = Modifier.size(18.dp))
                             Text(TodoRules.bucketName(b), style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 4.dp))
                             if (isFolded) Text("${rows.size}", style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 6.dp))
@@ -264,6 +279,11 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(e.text, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The priority, like the To-dos page's rows (urgent spelled out in red).
+                if (e.priority > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    PriorityGlyph(e.priority)
+                    if (e.priority == 1) Text(tr("Urgent"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.danger, modifier = Modifier.padding(start = 3.dp))
+                }
                 e.due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, color = toneColor(tone))

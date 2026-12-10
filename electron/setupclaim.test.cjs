@@ -228,3 +228,15 @@ test('the prompt for an agent: self-contained, the user data whole, no token ask
   }
   assert.match(c.agentPrompt('lightsail', 'x'), /3478/);
 });
+
+test('tracker: an IP known before the first report (Create my server) is pinned from the start', () => {
+  const s = (seq, ip) => ({ v: 1, id: 'x', seq, steps: [], server: { meshHost: 'h.example.com', ip } });
+  const good = c.createTracker({ ip: '192.0.2.10' });
+  assert.deepEqual(good.pin, { meshHost: '', ip: '192.0.2.10' });
+  assert.equal(good.report(s(1, '192.0.2.10')), true);
+  const bad = c.createTracker({ ip: '192.0.2.10' });
+  assert.equal(bad.report(s(1, '198.51.100.7')), false, 'even the first report must name it');
+  assert.equal(bad.ended, 'tampered');
+  // Not an IPv4 address: nothing pinned ahead.
+  assert.deepEqual(c.createTracker({ ip: 'example.com' }).pin, { meshHost: '', ip: '' });
+});

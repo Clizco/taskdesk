@@ -432,7 +432,7 @@ issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
   shot 80-issues-lanes 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane agents -issueMine 0 -issueGroupFilter all
   shot 81-issues-you 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -issueMine 0 -issueGroupFilter all
   shot 82-issues-list 10 -demoInApp 1 -demoTab issues -issueView list -issueMine 0 -issueGroupFilter all
-  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue WA-10
+  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue CO-3
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=quote: a sent reply with its quote, and a quote above the reply box.
@@ -455,6 +455,8 @@ if full; then shot 48-answered-cards 10 -demoOpen demo-answered; fi
 if full; then shot 49-reply-archive 10 -demoOpen demo-reply; fi
 if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
+# The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
+shot 4f-task-list-stale 8 -demoStaleList 1
 if full; then voice_shots; fi
 if full; then voice_shots2; fi
 if full; then shot 4b-settings 8 -demoSettings 1; fi

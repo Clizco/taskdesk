@@ -14,6 +14,9 @@ object TodoRules {
     enum class Tone { OVERDUE, TODAY, SOON, LATER }
     /** The buckets (English: also the keys `bucket` returns; show them with `bucketName`). */
     val BUCKETS = listOf("Overdue", "Today", "Next 7 days", "Later", "No date")
+    /** The other grouping, by priority (web/todos.ts PRIO_BUCKETS): urgent first, none last. */
+    val PRIO_BUCKETS = listOf("Urgent", "High", "Medium", "Low", "No priority")
+    fun prioBucket(p: Int): String = if (p in 1..4) PRIO_BUCKETS[p - 1] else "No priority"
 
     /** A bucket's name in the app's language. */
     fun bucketName(b: String): String = tr(b)
@@ -79,12 +82,12 @@ object TodoRules {
     }
 
     /** One row: an own to-do (`ownId`) or an open to-do of a done card (`taskId` + `index`). */
-    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null, val remind: List<Int> = emptyList())
+    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null, val remind: List<Int> = emptyList(), val priority: Int = 0)
 
     /** Open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first. */
     fun entries(own: List<dev.taskdesk.mobile.api.OwnTodo>, tasks: List<dev.taskdesk.mobile.api.TaskItem>, me: String?): List<Entry> {
         val out = own.filter { it.done != true }.map { t ->
-            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask, t.remind.orEmpty())
+            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask, t.remind.orEmpty(), t.priority)
         }.toMutableList()
         for (t in tasks) {
             if (me != null && t.owner != null && t.owner != me) continue

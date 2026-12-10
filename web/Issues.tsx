@@ -14,7 +14,7 @@ import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, typ
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dot, Empty, IconButton, Menu, Segmented, Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, ORDERINGS, addFieldsFor, byDone, cleanOrderBy, cleanWho, nextOrderBy, sorter, type OrderBy, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -43,6 +43,8 @@ const store = {
 
 /** The page's filter (Mine · All · Agents) from App.tsx: ⌘K "To-dos: …" sends it with the filter as `detail`. */
 export const TODOS_WHO = "taskdesk:todos-who";
+/** The page's ordering from App.tsx: ⌘K "To-dos: order by …" sends it as `detail`. */
+export const TODOS_ORDER = "taskdesk:todos-order";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
@@ -223,6 +225,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const [group, setGroup] = useState<string>(() => store.get("issues:group") ?? "all");
   const [who, setWho] = useState<Who>(() => cleanWho(store.get("issues:who"), store.get("issues:mine")));
   const [listBy, setListBy] = useState<"status" | "who">(() => (store.get("issues:listBy") === "who" ? "who" : "status"));
+  /** How open to-dos are ordered (Linear's Display › Ordering; this device): priority by default. */
+  const [orderBy, setOrderBy] = useState<OrderBy>(() => cleanOrderBy(store.get("issues:orderBy")));
+  const [orderOpen, setOrderOpen] = useState(false);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -266,6 +271,12 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     return () => window.removeEventListener(TODOS_WHO, on);
   }, []);
   useEffect(() => store.set("issues:listBy", listBy), [listBy]);
+  useEffect(() => store.set("issues:orderBy", orderBy), [orderBy]);
+  useEffect(() => {
+    const on = (e: Event) => setOrderBy(cleanOrderBy((e as CustomEvent<string>).detail));
+    window.addEventListener(TODOS_ORDER, on);
+    return () => window.removeEventListener(TODOS_ORDER, on);
+  }, []);
 
   const me = data?.me ?? "me";
   const people = data?.people ?? [];
@@ -353,23 +364,24 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const lanes = useMemo(() => {
     const by: Record<LaneId, Issue[]> = { backlog: [], people: [], agents: [], done: [] };
     for (const i of shown) by[laneOf(i)].push(i);
-    const manual = (a: Issue, b: Issue) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
-    by.backlog.sort(manual);
-    by.people.sort((a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : manual(a, b)));
-    by.agents.sort(manual);
+    const cmp = sorter<Issue>(orderBy);
+    by.backlog.sort(cmp);
+    by.people.sort(cmp);
+    by.agents.sort(cmp);
     by.done.sort(byDone);
     return by;
-  }, [shown]);
+  }, [shown, orderBy]);
   const recentDone = (i: Issue) => Date.now() - (i.doneAt ?? i.updatedAt) < 14 * DAY;
   const doneShown = showOldDone ? lanes.done : lanes.done.filter(recentDone);
 
   // The list's sections.
   const sections = useMemo(() => {
+    const cmp = sorter<Issue>(orderBy);
     if (listBy === "status")
-      return LIST_ORDER.map((s) => ({ id: s, title: tr(STATUS_NAMES[s]), icon: <StatusIcon s={s} />, items: shown.filter((i) => i.status === s).sort(s === "done" || s === "canceled" ? byDone : byPriority) }));
+      return LIST_ORDER.map((s) => ({ id: s, title: tr(STATUS_NAMES[s]), icon: <StatusIcon s={s} />, items: shown.filter((i) => i.status === s).sort(s === "done" || s === "canceled" ? byDone : cmp) }));
     const who = [{ id: "agent", name: tr("An agent") }, ...people.map((p) => ({ id: p.id, name: p.id === me ? tr("You") : p.name })), { id: "", name: tr("Nobody yet") }];
-    return who.map((w) => ({ id: w.id || "none", title: w.name, icon: <Avatar who={w.id || null} people={people} />, items: shown.filter((i) => (i.assignee ?? "") === w.id && i.status !== "done" && i.status !== "canceled").sort(byPriority) }));
-  }, [listBy, shown, people, me, tr]);
+    return who.map((w) => ({ id: w.id || "none", title: w.name, icon: <Avatar who={w.id || null} people={people} />, items: shown.filter((i) => (i.assignee ?? "") === w.id && i.status !== "done" && i.status !== "canceled").sort(cmp) }));
+  }, [listBy, shown, people, me, tr, orderBy]);
   const [folded, setFolded] = useState<Record<string, boolean>>({ done: true, canceled: true });
 
   // The order J/K walks: what is on screen, top to bottom, lane by lane.
@@ -447,7 +459,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           }
           return;
         }
-        if (menu || groupsOpen || addingAt) return take(), setMenu(false), setGroupsOpen(false), setAddingAt(null);
+        if (menu || orderOpen || groupsOpen || addingAt) return take(), setMenu(false), setOrderOpen(false), setGroupsOpen(false), setAddingAt(null);
         if (s.open) return take(), setOpen(null);
         return;
       }
@@ -470,6 +482,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
       if (k === "f") return take(), setWho(nextWho);
+      if (k === "o") return take(), setOrderOpen((o) => !o);
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
@@ -481,7 +494,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [edit, startAgent, remove, me, menu, groupsOpen, addingAt]);
+  }, [edit, startAgent, remove, me, menu, orderOpen, groupsOpen, addingAt]);
 
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
@@ -497,7 +510,10 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     const next = list[at]?.order;
     const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
     if (lane === laneOf(i)) {
-      if (lane !== "done" && lane !== "people") void edit(i, { order: ord });
+      if (lane === "done") return;
+      // Your own order only shows under Order: Manual (Linear's rule); elsewhere the drop would seem to do nothing.
+      if (orderBy !== "manual") return flash(tr("To drag into your own order, pick Order › Manual · O"));
+      void edit(i, { order: ord });
       return;
     }
     if (lane === "agents") {
@@ -809,6 +825,33 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />
         <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
         {!side && <Segmented tabs className="is-seg" label={tr("View")} value={view} onChange={setView} options={[{ value: "board", label: tr("Board"), tip: tr("Board · V") }, { value: "list", label: tr("List"), tip: tr("List · V") }]} />}
+        <div className="is-order-wrap">
+          <Button size="sm" className={`is-order ${orderBy !== "priority" ? "on" : ""}`} aria-label={tr("Order: {name}", { name: tr(ORDERINGS.find((o) => o.id === orderBy)!.name) })} aria-haspopup="menu" aria-expanded={orderOpen} onClick={() => setOrderOpen((o) => !o)} tip={tr("Order the to-dos · O")}>
+            <I.filter /> <span className="is-order-lbl">{tr(ORDERINGS.find((o) => o.id === orderBy)!.name)}</span>
+          </Button>
+          {orderOpen && (
+            <Menu className="is-menu is-order-menu" onMouseLeave={() => setOrderOpen(false)}>
+              <div className="menu-label">{tr("Ordering")}</div>
+              {ORDERINGS.map((o) => (
+                <button
+                  type="button"
+                  key={o.id}
+                  role="menuitemradio"
+                  aria-checked={orderBy === o.id}
+                  data-tip={tr(o.tip)}
+                  onClick={() => {
+                    setOrderBy(o.id);
+                    setOrderOpen(false);
+                  }}
+                >
+                  <span>{tr(o.name)}</span>
+                  {o.id === "priority" && <span className="is-order-def">{tr("Default")}</span>}
+                  {orderBy === o.id && <span className="side-sort-check"><I.check /></span>}
+                </button>
+              ))}
+            </Menu>
+          )}
+        </div>
         {view === "list" && (
           <Select className="is-select" value={listBy} onChange={(v) => setListBy(v as "status" | "who")} ariaLabel={tr("Group the list by")} options={[{ value: "status", label: tr("By status") }, { value: "who", label: tr("By who") }]} />
         )}

@@ -201,6 +201,8 @@ struct TodoGroup: Codable, Hashable, Identifiable { var id: String; var name: St
 struct OwnTodo: Codable, Hashable, Identifiable {
     var id: String; var text: String; var notes: String?; var group: String?; var due: String?; var remind: [Int]?
     var done: Bool?; var doneAt: Double?; var taskId: String?; var agentTask: String?; var at: Double
+    /// 0 none, 1 urgent … 4 low (the issue's; older servers leave it out).
+    var priority: Int? = nil
 }
 struct TodosPage: Codable { var todos: [OwnTodo]; var groups: [TodoGroup] }
 /// Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team.
@@ -251,13 +253,20 @@ struct MacPage: Decodable {
 /// `where == "mac"`: runs on the person's Mac over the server's Mac channel: a run_on_mac card's buttons, or a click in the web UI or the Mac app.
 struct CommandItem: Codable, Hashable { var label: String; var command: String; var cwd: String?; var secret: Bool?; var `where`: String? }
 
-/// An approval card's page: `done` is when Taskdesk saw its `check` answer OK (then the card closed by itself).
+/// An approval card's page: `done` is when Taskdesk saw its `check` answer OK (then the card closed by itself);
+/// `expires` when the site's request ends, `expired` when Taskdesk saw it end (the page has nothing to approve then).
 struct ApprovalInfo: Codable, Equatable, Hashable {
     var url: String
     var label: String?
     var check: String?
     var done: Double?
+    var expires: Double?
+    var expired: Double?
     var host: String { URL(string: url)?.host ?? url }
+    /// The site's request ended (web/approval.ts `approvalGone`).
+    func gone(now: Date = Date()) -> Bool {
+        done == nil && (expired != nil || (expires.map { $0 <= now.timeIntervalSince1970 * 1000 } ?? false))
+    }
 }
 
 struct ChatEvent: Codable, Identifiable, Equatable {

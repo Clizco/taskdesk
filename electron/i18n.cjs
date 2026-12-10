@@ -244,8 +244,15 @@ const DE = {
 
   // The setup page (setuppage.cjs)
   'Taskdesk · Set up a new server': 'Taskdesk · Neuen Server einrichten',
-  'Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). You paste a few lines into the machine’s user data, and this page shows the install and joins your computer when it is done. No SSH needed.':
-    'Taskdesk installiert sich selbst auf einer neuen Ubuntu-24.04-Maschine bei einem beliebigen Cloud-Anbieter (4 vCPU und 8 GB empfohlen). Du fügst ein paar Zeilen in die User Data der Maschine ein, diese Seite zeigt die Installation und verbindet deinen Computer, wenn sie fertig ist. Kein SSH nötig.',
+  'Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). This page shows the install and joins your computer when it is done. No SSH needed.':
+    'Taskdesk installiert sich selbst auf einer neuen Ubuntu-24.04-Maschine bei einem beliebigen Cloud-Anbieter (4 vCPU und 8 GB empfohlen). Diese Seite zeigt die Installation und verbindet deinen Computer, wenn sie fertig ist. Kein SSH nötig.',
+  'Create my server': 'Meinen Server erstellen',
+  'Create the machine at Hetzner, DigitalOcean, Vultr or Akamai, or set up a Hostinger VPS, with an API token (C)':
+    'Die Maschine bei Hetzner, DigitalOcean, Vultr oder Akamai erstellen oder einen Hostinger-VPS einrichten, mit einem API-Token (C)',
+  'with an API token of your cloud provider': 'mit einem API-Token deines Cloud-Anbieters',
+  'Make a setup token and paste the user data into your provider yourself (N)':
+    'Einrichtungs-Token erstellen und die User Data selbst bei deinem Anbieter einfügen (N)',
+  'any provider: you paste a few lines into the machine’s user data': 'jeder Anbieter: du fügst ein paar Zeilen in die User Data der Maschine ein',
   'Make a setup token': 'Einrichtungs-Token erstellen',
   'Made one already, on the website or another computer? Paste it:': 'Schon eins erstellt, auf der Website oder einem anderen Computer? Füge es ein:',
   'tdc1_… or https://taskdesk.dev/setup/#tdc1_…': 'tdc1_… oder https://taskdesk.dev/setup/#tdc1_…',

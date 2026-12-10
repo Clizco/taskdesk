@@ -26,7 +26,7 @@ import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
-import { approvedOption, parseApproval } from './approval.ts';
+import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { askBeforeAnswer, closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
@@ -327,7 +327,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             check: z
               .string()
               .optional()
-              .describe(`An https address that answers 2xx once ${n} approved and 404 (or any non-2xx) before, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it every 5 s while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+              .describe(`An https address that answers 2xx once ${n} approved, 410 Gone once the request expired or was refused, and 404 (or any other non-2xx) while it waits, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+            expires: z
+              .string()
+              .optional()
+              .describe(`When the site's request ends, ISO 8601 with a zone (e.g. "2026-12-10T09:00:00Z"); or give minutes. Always set one of them when the site says how long a request lasts: from then on the card tells ${n} it expired instead of opening a page with nothing to approve.`),
+            minutes: z.number().optional().describe("How many minutes from now the site's request stays valid (instead of expires)."),
           })
           .optional()
           .describe(`A passkey (WebAuthn) approval on a page of another site that only ${n} can give: a production guard, a release OK, a shell window. The card shows "<label> waits for your passkey" with one button that opens the page inside the Taskdesk app on the device ${n} uses (phone: an in-app browser sheet; desktop app: a small window; web: a popup), and the task shows "Passkey" in the lists. Use it for every such approval instead of putting the link into \`links\`; never open it in the server browser yourself.`),
@@ -350,6 +355,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (askBeforeAnswer(taskId)) return text(answerFirst(n), true);
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
+        // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
+        // and calls ask_user in a loop): keep the card that is up instead of replacing it with a copy, and no new
+        // orchestrator call for it.
+        const same = openAsks(taskId).find((a) => sameCard(a, args.question, (args.options ?? []).map((o) => o.label)));
+        if (same) return text(`This card is already shown to ${n} and waits for their answer. Do not call ask_user again for it: end your turn now.`);
         const want = isServer() && typeof (args as { browser?: unknown }).browser === 'string' ? (args as { browser: string }).browser : '';
         // Only a real http(s) URL (`https://` alone passes a prefix check but makes new URL throw).
         const host = /^https?:\/\//.test(want) && URL.canParse(want) ? new URL(want).hostname : '';
@@ -357,7 +367,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const loginOption = login ? [{ label: 'Signed in', reply: `I signed in to ${host} in the server browser. Continue.` }] : [];
         const approval = args.approval === undefined ? null : parseApproval(args.approval);
         if (typeof approval === 'string') return text(`${approval} Call ask_user again.`, true);
-        const approvalOption = approval ? [approvedOption(n)] : [];
+        const approvalOption = approval ? [approvedOption(n), renewOption(n)] : [];
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
@@ -399,8 +409,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
-        const watch = approval?.check ? ` Taskdesk asks ${approval.check} every few seconds and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${replaced}`);
+        const watch = approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
+        const life = approval
+          ? approval.expires
+            ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
+            : ` The card does not know when the site's request ends: if the site says (e.g. "valid for 1 hour"), call ask_user again with approval.expires or approval.minutes. If ${n} picks "New request", make a new request and put the card up again.`
+          : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
@@ -608,7 +623,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'api',
-      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this task, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA).`,
+      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this task, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA). A Bot: \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, unit, budget, team, manager, notify}\` (\`face\` a drawn icon \`"g:<glyph>:<color>"\`, glyph one of flask coffee bell calendar checklist timer note heart bolt star smile ghost owl sun moon cloud home gift ticket book cap atom dna planet bulb palette brush, color one of red orange yellow green teal blue purple pink; \`level\` 0–3: watch, propose, merge, deploy; \`unit\` its team in the org, \`"Engineering / Platform"\` for a subteam; \`team\` the people who work with it; \`budget\` is monthly company spend in $, raising it asks ${n} on a card).`,
       {
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
         path: z.string().describe('The API path, starting with /api/, e.g. /api/accounts/add or /api/tasks/self/bot'),
@@ -778,7 +793,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...locationTools(taskId, n),
     def(
       'widget',
-      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared.`,
+      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared. Design options (${n} asks for designs, variants or versions to pick from): one whole HTML page (\`<!doctype html>\`) shown inline with the \`widget\` tool, like a Conductor artifact (or Claude Design); not in the preview, not as screenshots, not several widgets. ${n} opens it full screen, so design it for a wide window (1200 to 1500 px) that still works narrow. Make it look finished, like the real product: read its code first and use its real colors, font (Google Fonts load), logo, navigation labels, components and wording. The page: a title and one line of sample data, then 3 to 5 numbered tabs (1, 2, 3 … and a short name; the tab bar scrolls sideways when narrow), each a really different idea (place, form or concept, not colour tweaks). Each tab: the option at its real size inside a frame of the product (a browser bar with the page's address, the product's own sidebar, grey placeholder bars for content that does not matter, the option in focus), where it helps its states below it (e.g. normal, warning, used up), and beside it a column: a heading, one or two sentences, Strengths, Weaknesses and Effort (with the code it touches). Sample data only, never ${n}'s real customer data. Write in ${n}'s language. Say which one you recommend and why, on the page and in one sentence of chat. Use \`aspect\` 4:3 when it is taller than wide. Above it in the chat: one or two sentences; below it: \`ask_user\` with the question and one option per tab ("1 · Corner card", …), nothing that repeats the page. ${n} can comment on elements in full screen and send the comments; then show the changed page with \`widget\` and the same title (it becomes the next version).`,
       {
         title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
         html: z.string().describe('The HTML fragment (inline style and script)'),
@@ -1084,6 +1099,13 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
 /** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
+/** An open card asks the same: the same question and the same option labels (spaces and case aside). */
+export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
+  const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
+  const mine = (a.options ?? []).map((o) => norm(o.label));
+  return norm(a.question) === norm(question) && mine.length === labels.length && labels.every((l, i) => norm(l) === mine[i]);
+}
+
 export function matchAsks<T extends { question: string }>(open: T[], quoted: string): T[] {
   const q = norm(quoted).replace(/(…|\.\.\.)$/, '').trim();
   if (!q) return [];

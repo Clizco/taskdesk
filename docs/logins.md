@@ -159,6 +159,65 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
 
+## Devices: the phone, the computer, or both
+
+A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (its
+Secure Enclave key, Touch ID; `native/loginskey.swift`). Each works alone, and linking them gives each the other's
+vaults, so there is one set of vaults however many devices hold them (`server/computerkey.ts`, the server's half).
+
+- **The computer alone:** Settings › Passwords › Your devices › This computer › Set up (C, ⌘K; the person's own click,
+  `POST /api/site-logins/computer`, never an agent): the helper makes the computer's logins key (`logins-key` over the
+  Mac channel, `registerComputerKey` in `sitelogins.ts`). From then on every vault that asks or never fills is sealed
+  to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
+  phone. Setting up again with another key needs `replace` and drops the old key's copies.
+- **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
+- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). The phone's half:
+  right after it, the phone seals its copies of each vault to the computer key itself (`setMacKey` with `sealed` for
+  release and `keep` for reading, `macKeep` in the phone's logins page lists what the computer lacks). The computer's
+  half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to the phone key
+  only when the phone it trusts signed that key (`trustedLoginsKey`), after Touch ID there (`logins-share`, the
+  helper's `open` with purpose `keep`); the server only stores the boxes (`setKeepPhone`). It runs when the computer
+  connects and after either half; at most one dialog an hour for the same list, and the person's "Give phone n vaults"
+  asks at once. A vault made while both keys are known is sealed to both at once.
+- A `keep` box never opens as a `release` box (the AAD names the purpose), so an approval cannot hand the server a
+  device's own reading copy.
+- Approvals with Touch ID count without the Computer guard only with a key bound to Taskdesk's signed helper (next
+  section); a key in the key file still needs the guard (an agent that runs commands on the computer could swap that
+  helper).
+
+## Bound to the signed helper
+
+The computer's logins key can be bound to Taskdesk's own signed helper, so no other program on that computer can use
+it, also not one that runs as the same person (an agent with a shell there):
+
+- The released helper is a small app bundle, `TaskdeskLogins.app` (`scripts/desktop-mac.mjs`), signed with Taskdesk's
+  Developer ID and a Developer ID provisioning profile of the App ID `dev.taskdesk.app.logins`
+  (`scripts/mac-sign.mjs` step 7, the secret `MAC_LOGINS_PROFILE_B64`). The profile grants it one keychain group,
+  `TEAM.dev.taskdesk.logins` (the team is read from the profile at signing). macOS starts a program with that
+  entitlement only with a valid profile of the same team, so no one else can sign a program into the group.
+- With the entitlement, `native/loginskey.swift` keeps the Secure Enclave's blob in the data protection keychain in
+  that group (not in the key file); the key file holds only `{v: 2, publicKey, bound: true}`. Every use still needs
+  Touch ID. An agent can start the signed helper, but it shows its dialog and needs the finger; it can neither read
+  the key nor swap the helper for one that holds it.
+- The desktop app carries the bundle (`Resources/service/bin`). A computer that runs Taskdesk from a checkout gets the
+  same signed helper: each desktop release also publishes `TaskdeskLogins-<stamp>-darwin-<arch>.zip`, and
+  `install.sh` fetches the one whose stamp names this checkout's `native/loginskey.swift`, checks it (signature,
+  identifier, notarized Developer ID, the keychain group) and puts it at `~/.taskdesk/bin/TaskdeskLogins.app`, which
+  the service prefers (`server/loginsmac.ts`). Until a release carries a changed helper source, a signed helper of
+  before stays. A helper built on the computer (no release yet, `TASKDESK_SIGNED_LOGINS=0`) keeps the key in the file
+  as before (v 1) and refuses to touch a bound key.
+- The server stores `bound` with the computer key (`registerComputerKey`; the phone's signature of the same key keeps
+  it, `setMacKey`). `server/loginsonmac.ts` asks the computer and takes its approval when the Computer guard is on
+  or the key is bound (`macTrusted`). Item vaults (one item per approval) still need the guard: there the computer
+  acts with its own 1Password token, not with the bound key.
+- A key made before (v 1): Settings › Passwords › This computer › Bind key (C; the hello says `logins-bind` once the
+  helper there can bind) makes a new bound key (`key --rebind`, `setUpComputer(replace)`). The new key cannot open the
+  old key's copies, so Bind waits until no vault lives only on this computer (give them to the phone first), and the
+  phone links again with a new pairing (it seals its vaults to the key the pairing covers).
+- Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads
+  like another one; the person still has to give the finger for it. A Mac without the profile's team (a fork's own
+  build) has no group: its key stays in the file.
+
 ## On the Mac (Touch ID)
 
 Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
@@ -170,9 +229,10 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
   exported and every use needs Touch ID or the password. `~/.taskdesk/logins-key.json` (0600) holds only the
   Enclave's wrapped blob (useless on any other Mac) and the public key; the Mac channel's `file.read`/`file.write`
   refuse it.
-- The Mac guard must be paired: without it any agent could run commands on the Mac and replace the helper with one
-  that holds a plain key and approves without Touch ID. A Mac whose guard is off is neither asked nor can it approve,
-  and unpairing (Turn Mac guard off on the iPhone) removes the Mac's logins key and its sealed copies on the server.
+- The Mac guard must be paired, unless the key is bound to the signed helper ("Bound to the signed helper"): without
+  either, any agent could run commands on the Mac and replace the helper with one that holds a plain key and approves
+  without Touch ID. Such a Mac is neither asked nor can it approve, and unpairing (Turn Mac guard off on the iPhone)
+  removes the Mac's logins key and its sealed copies on the server.
 - The pairing (`server/macguardsig.ts` `pairCode`/`pairCommit`, the same in `ios/Taskdesk/MacGuard.swift`), commit
   then reveal:
   1. The phone makes a fresh 16-byte nonce and sends only a commitment, `SHA-256("taskdesk-pair/v2/commit\n" + phone
@@ -456,7 +516,8 @@ Each device works alone, and pairing only joins them:
   phone for changes. Swipe a vault to remove it.
   (`POST /api/vault/logins/vault`, `/remove`.)
 - **Mac without an iPhone:** `logins-setup.ts --item` and `--free` need no iPhone key; the Mac reads, changes and lists
-  on its own, and approvals are Touch ID on the Mac (with the Mac guard on).
+  on its own, and approvals are Touch ID on the Mac (with the Mac guard on). Taskdesk's own vaults work there too once
+  the computer is set up ("Devices", above).
 - **Unpairing:** each device keeps what it holds and goes on alone.
 
 The list both devices make is the same code (`listing` in `vaultops.cjs`): only new or changed items are read again;

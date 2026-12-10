@@ -509,6 +509,20 @@ struct ApprovalButton: View {
     @State private var showing = false
 
     var body: some View {
+        // Drawn again every 30 s, so a request that runs out shows as expired without a server round.
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in content(gone: approval.gone(now: ctx.date)) }
+            .sheet(isPresented: $showing) {
+                if let url = URL(string: approval.url) { SafariView(url: url).ignoresSafeArea() }
+            }
+            .onChange(of: open) { _, now in if !now { showing = false } }
+            .onChange(of: approval.expired) { _, now in if now != nil { showing = false } }
+    }
+
+    private func clock(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+    }
+
+    @ViewBuilder private func content(gone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(LocalizedStringKey(tr("{label} waits for your passkey", ["label": "**" + (approval.label ?? tr("This approval")) + "**"]))).font(.subheadline)
                 .foregroundStyle(Palette.ink)
@@ -525,16 +539,18 @@ struct ApprovalButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .disabled(!open || URL(string: approval.url) == nil)
-            Text(approval.check != nil ? tr("This card closes by itself once you approved.") : tr("Tap Approved below when you are done."))
-                .font(.caption).foregroundStyle(Palette.inkMuted)
+            .disabled(!open || gone || URL(string: approval.url) == nil)
+            .opacity(gone ? 0.45 : 1)
+            if gone {
+                Text(tr("The request expired at {time}. Pick New request below for a fresh one.", ["time": clock(approval.expires ?? approval.expired ?? 0)]))
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.warn)
+            } else {
+                Text((approval.expires.map { tr("Valid until {time}.", ["time": clock($0)]) + " " } ?? "") + (approval.check != nil ? tr("This card closes by itself once you approved.") : tr("Tap Approved below when you are done.")))
+                    .font(.caption).foregroundStyle(Palette.inkMuted)
+            }
         }
         .padding(12)
         .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sheet(isPresented: $showing) {
-            if let url = URL(string: approval.url) { SafariView(url: url).ignoresSafeArea() }
-        }
-        .onChange(of: open) { _, now in if !now { showing = false } }
     }
 }
 

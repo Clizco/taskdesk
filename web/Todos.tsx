@@ -13,9 +13,10 @@ import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from ".
 import { I } from "./icons.tsx";
 import { SideHide } from "./SideHide.tsx";
 import { getCaps } from "./caps.ts";
-import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
+import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
+import { PriorityIcon } from "./Issues.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
-import { Button, Chip, Empty, IconButton } from "./ui.tsx";
+import { Button, Chip, Empty, IconButton, Segmented } from "./ui.tsx";
 import { chipClass } from "./ui/classes.ts";
 
 const store = {
@@ -46,6 +47,8 @@ export type Row = {
   key: string;
   text: string;
   notes?: string;
+  /** 0 none, 1 urgent … 4 low. */
+  priority?: number;
   due?: string | null;
   remind?: number[];
   group?: string | null;
@@ -83,6 +86,8 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   const [own, setOwn] = useState<OwnTodo[]>([]);
   const [groups, setGroups] = useState<TodoGroup[]>([]);
   const [filter, setFilter] = useState<string>(() => store.get("todos:group") ?? "all");
+  /** By due date (default) or by priority; this device. */
+  const [by, setBy] = useState<TodoGrouping>(() => cleanGrouping(store.get("todos:by")));
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [manage, setManage] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -125,7 +130,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   }, [load, listen]);
 
   const rows: Row[] = useMemo(() => {
-    const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t, agentTask: t.agentTask }));
+    const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, priority: t.priority, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t, agentTask: t.agentTask }));
     return out.map((r) => (flipped.has(r.key) ? { ...r, done: flipped.get(r.key)!, doneAt: Date.now() } : r));
   }, [own, flipped]);
 
@@ -135,11 +140,16 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   const doneRows = shown.filter((r) => r.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
   const allOpen = rows.filter((r) => !r.done);
   const overdue = allOpen.filter((r) => r.due && dueLabel(r.due, now).tone === "overdue").length;
-  const byBucket = new Map<Bucket, Row[]>();
+  const byBucket = new Map<string, Row[]>();
   for (const r of openRows) {
-    const b = bucketOf(r.due, now);
+    const b = by === "priority" ? prioBucketOf(r.priority) : bucketOf(r.due, now);
     byBucket.set(b, [...(byBucket.get(b) ?? []), r]);
   }
+  const bucketNames: string[] = by === "priority" ? PRIO_BUCKETS : BUCKETS;
+  const group = (b: TodoGrouping) => {
+    setBy(b);
+    store.set("todos:by", b);
+  };
 
   const pick = (g: string) => {
     setFilter(g);
@@ -195,8 +205,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
         </button>
         <button type="button" className="todo-row-text" onClick={() => setEditing(r)} data-tip={tr("Edit: due date, reminders, group")}>
           <span className="todo-row-title">{r.text}</span>
-          {(due || g || from || agent) && (
+          {(due || g || from || agent || !!r.priority) && (
             <span className="todo-row-meta">
+              {!!r.priority && !r.done && (
+                <span className={`todo-prio${r.priority === 1 ? " urgent" : ""}`} data-tip={tr("Priority")}>
+                  <PriorityIcon p={r.priority} />
+                  {r.priority === 1 && tr("Urgent")}
+                </span>
+              )}
               {due && !r.done && (
                 <span className={`todo-due ${due.tone}`}>
                   {due.text}
@@ -295,7 +311,19 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
             </Button>
           </div>
           {openRows.length === 0 && <Empty size="sm" className="todos-empty">{filter === "all" ? tr("All done.") : tr("Nothing open in this group.")}</Empty>}
-          {BUCKETS.filter((b) => byBucket.has(b)).map((b) => (
+          {openRows.length > 0 && (
+            <Segmented
+              className="todos-by"
+              label={tr("Group the to-dos")}
+              value={by}
+              onChange={group}
+              options={[
+                { value: "due", label: tr("By due date") },
+                { value: "priority", label: tr("By priority") },
+              ]}
+            />
+          )}
+          {bucketNames.filter((b) => byBucket.has(b)).map((b) => (
             <div key={b} className="todo-bucket">
               <button
                 type="button"

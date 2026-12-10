@@ -51,34 +51,45 @@ object IssueRules {
     /** The manual order of a board lane (smaller first), newest first. */
     private val manual: Comparator<Issue> = Comparator { a, b -> a.order.compareTo(b.order).takeIf { it != 0 } ?: b.at.compareTo(a.at) }
 
-    /** The people's lane: by due date (as text, the web's localeCompare of `YYYY-MM-DD[THH:MM]`), the ones without after. */
-    private val byDue: Comparator<Issue> = Comparator { a, b ->
-        val x = a.due; val y = b.due
-        when {
-            x != null && y != null -> x.compareTo(y)
-            x != null -> -1
-            y != null -> 1
-            else -> manual.compare(a, b)
-        }
+    /** How open to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDERINGS, `sorter`); Priority by
+     *  default. Done stays last done first. */
+    enum class OrderBy(private val en: String) {
+        PRIORITY("Priority"), MANUAL("Manual"), DUE("Due date"), CREATED("Created"), UPDATED("Updated"), TITLE("Title"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
     }
 
-    /** One lane's issues in the web board's order. */
-    fun lane(issues: List<Issue>, lane: Lane): List<Issue> {
-        val items = issues.filter { laneOf(it) == lane }
-        return when (lane) {
-            Lane.BACKLOG, Lane.AGENTS -> items.sortedWith(manual)
-            Lane.PEOPLE -> items.sortedWith(byDue)
-            Lane.DONE -> items.sortedWith(byDone)
+    /** The compare of an ordering (web/issues.ts `sorter`): ties go by priority, then the manual order. */
+    fun sorter(o: OrderBy): Comparator<Issue> = when (o) {
+        OrderBy.PRIORITY -> byPriority
+        OrderBy.MANUAL -> manual
+        OrderBy.DUE -> Comparator { a, b ->
+            val x = a.due; val y = b.due
+            when {
+                x != null && y != null && x != y -> x.compareTo(y)
+                x != null && y == null -> -1
+                x == null && y != null -> 1
+                else -> byPriority.compare(a, b)
+            }
         }
+        OrderBy.CREATED -> Comparator { a, b -> b.at.compareTo(a.at).takeIf { it != 0 } ?: manual.compare(a, b) }
+        OrderBy.UPDATED -> Comparator { a, b -> b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 } ?: manual.compare(a, b) }
+        OrderBy.TITLE -> Comparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.text, b.text).takeIf { it != 0 } ?: byPriority.compare(a, b) }
+    }
+
+    /** One lane's issues: Done last done first, the others in the chosen ordering (Priority by default). */
+    fun lane(issues: List<Issue>, lane: Lane, order: OrderBy = OrderBy.PRIORITY): List<Issue> {
+        val items = issues.filter { laneOf(it) == lane }
+        return if (lane == Lane.DONE) items.sortedWith(byDone) else items.sortedWith(sorter(order))
     }
 
     /** Done in the last 14 days (the Done lane without "Show older"). */
     fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = now - (i.doneAt ?: i.updatedAt) < RECENT_MS
 
     /** The list view: one section per status with issues, in LIST_ORDER; done and canceled last done first. */
-    fun sections(issues: List<Issue>): List<Pair<String, List<Issue>>> = LIST_ORDER.mapNotNull { s ->
+    fun sections(issues: List<Issue>, order: OrderBy = OrderBy.PRIORITY): List<Pair<String, List<Issue>>> = LIST_ORDER.mapNotNull { s ->
         val rows = issues.filter { it.status == s }
-        if (rows.isEmpty()) null else s to rows.sortedWith(if (s == "done" || s == "canceled") byDone else byPriority)
+        if (rows.isEmpty()) null else s to rows.sortedWith(if (s == "done" || s == "canceled") byDone else sorter(order))
     }
 
     /** Search (web/issues.ts matches): every word must be in the key, the title, the notes or a label. */

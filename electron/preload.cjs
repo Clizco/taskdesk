@@ -46,6 +46,8 @@ const calls = {
   setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
   // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
   changeServer: () => ipcRenderer.invoke('server:change'),
+  // New task › Private: start the task in this computer's own Taskdesk and open the private window (main.cjs).
+  privateTask: (task) => ipcRenderer.invoke('private:task', { prompt: String(task?.prompt ?? ''), cwd: String(task?.cwd ?? ''), model: String(task?.model ?? '') }),
   // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the
   // setup page of a new server.
   joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),
@@ -61,6 +63,8 @@ const calls = {
   },
   serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
   serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
+  // Create my server (createpage.cjs) with an optional preset {provider, size}: the setup agent's call opens it here.
+  openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.

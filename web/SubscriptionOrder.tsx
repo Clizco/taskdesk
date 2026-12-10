@@ -9,7 +9,7 @@ import {
   useImperativeHandle,
   useState,
 } from "react";
-import { api, type Fallback, type ProviderStatus } from "./api.ts";
+import { api, logoKey, type Fallback, type ProviderStatus } from "./api.ts";
 import { Logo } from "./Logo.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
@@ -145,7 +145,7 @@ export const SubscriptionOrder = forwardRef<
             <div key={id} className="mrow">
               <div className="mrow-main">
                 <span className="muted">{i + 1}</span>
-                <Logo kind={p?.kind ?? "claude"} size={16} />
+                <Logo kind={p ? logoKey(p) : "claude"} size={16} />
                 <span className="mrow-name">{name}</span>
                 <span className="mrow-fill" />
                 <RowMenu

@@ -5,7 +5,10 @@ import { dropRef, goneRefs, insertRef, plainRefs } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
-import { AUTO_PICK, isAutoPick, ModelPicker, syncDefaultModel, useModels, type Pick } from './Models.tsx';
+import { AUTO_PICK, isAutoPick, syncDefaultModel, useModels, type Pick } from './Models.tsx';
+import { ModelPicker, optionsOf } from './ModelPicker.tsx';
+import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
+import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
 import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from './Voice.tsx';
 import type { Recording } from './voice.ts';
@@ -180,6 +183,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
   const [picked, setPicked] = useState<Pick | null>(null);
+  // Reasoning and the other options of the model (T3's picker; web/modeloptions.ts). null = this model's last picks.
+  const [traits, setTraits] = useState<Traits | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
@@ -305,7 +310,11 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       if (files.items.length > 0) return setPrivateError(tr('A private task cannot take attachments yet: remove them, or turn Private off.'));
       // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
       const pm = picked ?? defaultModel;
-      window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify({ prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' }))}`);
+      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' };
+      const app = (window as Window & { taskdeskApp?: { privateTask?: (t: typeof task) => Promise<boolean> } }).taskdeskApp;
+      // The desktop app's own call; an app from before it still takes the link.
+      if (app?.privateTask) void app.privateTask(task);
+      else window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify(task))}`);
       write('new-draft', null);
       setPrompt('');
       onCancel();
@@ -341,6 +350,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       queue: [],
     };
     const modelFields = createModelFields(picked, defaultModel, incognito);
+    const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
+    if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(cron ? { repeat: { cron, about } } : {}) };
     setRepeat(REPEAT_OFF);
@@ -390,7 +401,9 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   ];
 
   const shownModel = resolveSessionModel(picked, defaultModel, incognito);
-  const modelLabel = shownModel ? modelLabelOf(shownModel) : tr('Model');
+  const shownTraits = shownModel && !isAutoPick(shownModel) ? traits ?? stickyTraits(shownModel) : {};
+  const shownDetail = shownModel ? triggerDetail(optionsOf(models, providers, shownModel), shownTraits) : '';
+  const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
 
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
@@ -632,10 +645,13 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   only={incognito ? 'claude' : undefined}
                   current={shownModel ?? AUTO_PICK}
                   auto
+                  docked
+                  traits={shownTraits}
+                  onTraits={setTraits}
                   onClose={closePicker}
-                  onPick={(p) => {
+                  onPick={(p, t) => {
                     setPicked(p);
-                    closePicker();
+                    setTraits(t ?? {});
                   }}
                 />
               )}

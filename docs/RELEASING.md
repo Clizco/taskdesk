@@ -246,6 +246,11 @@ Secrets of the environment `desktop-release` (never in the repository):
   `gh secret set MAC_CSC_PASSWORD --env desktop-release < pw`. The certificate has an end date (`openssl x509 -in devid.pem -noout -enddate`);
   a new one (Apple Developer › Certificates › Developer ID Application, from a CSR of a new key) replaces both secrets.
   Keep the key outside GitHub; the .p12 can always be made again from it.
+- `MAC_LOGINS_PROFILE_B64` (a repository secret; optional): base64 of the Developer ID provisioning profile of the
+  App ID `dev.taskdesk.app.logins` of the same team (Apple Developer › Profiles › Developer ID, or the App Store
+  Connect API: `bundleIds` + `profiles` with `MAC_APP_DIRECT` and the Developer ID certificate). It grants the
+  website logins helper its keychain group (docs/logins.md, "Bound to the signed helper"). A new Developer ID
+  certificate needs a new profile too. Without it the helper ships without the group.
 - `ASC_KEY_P8_B64`, `ASC_KEY_ID`, `ASC_ISSUER_ID`: an App Store Connect API key of the same Apple team (the same kind
   as the TestFlight environment's; notarization needs the Developer role or higher). No team ID is needed: the key
   names its team.

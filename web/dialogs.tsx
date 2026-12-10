@@ -3,9 +3,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
 import { Badge, Button, Card, Empty, InfoTip, Notice, Progress } from './ui.tsx';
-import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
-import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { ModelPicker } from './ModelPicker.tsx';
+import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
@@ -60,10 +61,16 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['J / K', 'Next / previous conversation'],
     ['↵', 'Open the conversation'],
     ['⌘↵', 'Send the draft'],
-    ['R', 'Edit the draft (⌘↵ sends)'],
+    ['R', 'Reply to the sender (in a mail)'],
+    ['↵  or  ⇧R', 'Reply all (in a mail)'],
+    ['F', 'Forward (in a mail)'],
+    ['U', 'Mark unread and back to the list'],
+    ['S', 'Star or unstar (in a mail)'],
+    ['L', 'Labels (in a mail)'],
+    ['#', 'Move to trash (in a mail)'],
     ['A', 'Ask this conversation’s agent about it'],
-    ['E', 'Done'],
-    ['H', 'Snooze'],
+    ['E', 'Archive (with its session)'],
+    ['H', 'Later (with its session)'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],
     ['R', 'Run now'],
@@ -76,6 +83,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['S / P', 'Next status / priority'],
     ['A / M / X', 'Start with an agent / I do it / done'],
     ['F', 'Mine, all or the agents’ to-dos'],
+    ['O', 'Order: priority, manual, due date, created, updated, title'],
     ['⌫, then Z', 'Delete, undo'],
     ['V', 'Board or list'],
     ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
@@ -114,6 +122,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['S', 'Start now on this server (a task waiting for room)'],
     ['⇧R', 'Rewind: code, conversation or both'],
     ['⌃T', 'Show or hide the agent\'s steps above the reply box'],
+    ['⌘⇧M', 'Model of this task: the model picker'],
+    ['⌘⇧E', 'Reasoning of this task: how hard the model thinks'],
     ['⇧K', 'Context window of this task: 400k or 1M'],
     ['⇧X', 'Priority on or off: pinned at the top, its questions pop up over other tasks'],
     ['I', 'Pin or unpin the task: pinned tasks stay on top of the list'],
@@ -184,6 +194,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['N  (Passwords)', 'New vault'],
     ['I  (Passwords)', 'Import passwords from another password manager'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
+    ['C  (Passwords)', 'Set up this computer for your vaults (or give the linked phone its vaults)'],
     ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
     ['P  (Taskdesk network)', 'A join code for the iPhone app'],
     ['esc', 'Leave a field, close dialogs'],
@@ -644,7 +655,7 @@ export function AccountSwitch({
             others.map((p, j) => {
               const i = num() - 1;
               const isUse = use?.provider === p.id;
-              const section = j === 0 || vendorOf(others[j - 1].kind) !== vendorOf(p.kind) ? VENDORS.find((v) => v.id === vendorOf(p.kind))!.label : null;
+              const section = j === 0 || vendorOf(others[j - 1].kind, others[j - 1].agent) !== vendorOf(p.kind, p.agent) ? VENDORS.find((v) => v.id === vendorOf(p.kind, p.agent))!.label : null;
               const wins = p.ready ? providerWins(p.usage) : [];
               const limit = p.ready ? providerLimit(p) : null;
               return (
@@ -659,7 +670,7 @@ export function AccountSwitch({
                 >
                   {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
                   <span className="acct-head">
-                    <Logo kind={p.kind} />
+                    <Logo kind={logoKey(p)} />
                     <span className="acct-email">{p.name}</span>
                     {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
                     {!p.ready && <Badge tone="bad">{tr('Not ready')}</Badge>}
@@ -1179,7 +1190,18 @@ function presets(nowMs: number): { label: string; at: number }[] {
   ];
 }
 
-export function RemindDialog({ title, current, onPick, onClear, onClose }: { title: string; current: number | null; onPick: (at: number) => void; onClear: () => void; onClose: () => void }) {
+/** H everywhere: a task's reminder, and the Inbox's snooze (InboxPage.tsx) with its own `heading`, `lede` and clear row. */
+export function RemindDialog({ title, current, onPick, onClear, onClose, heading, lede, clear }: {
+  title: string;
+  current: number | null;
+  onPick: (at: number) => void;
+  onClear: () => void;
+  onClose: () => void;
+  /** English keys, translated here; default: the task's reminder. */
+  heading?: string;
+  lede?: string;
+  clear?: { label: string; hint: string };
+}) {
   // Like Superhuman: the field has the focus from the start. Type "2 days", "fri 3pm", "next week"; the presets filter
   // as you type; ↑ ↓ choose, ↵ sets.
   const tr = useT();
@@ -1197,8 +1219,9 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
     for (const p of presets(now))
       if (words.every((w) => `${p.label} ${tr(p.label)}`.toLowerCase().split(' ').some((l) => l.startsWith(w))) && !typed.some((t) => t.at === p.at))
         out.push({ key: p.label, label: tr(p.label), hint: whenAt(p.at, now), run: () => onPick(p.at) });
-    if (current && (!q || `remove the reminder ${tr('Remove the reminder')}`.toLowerCase().split(' ').some((l) => l.startsWith(q))))
-      out.push({ key: 'remove', label: tr('Remove the reminder'), hint: tr('back to its tab now'), run: onClear });
+    const off = clear ?? { label: 'Remove the reminder', hint: 'back to its tab now' }; // i18n-ignore: tr() below
+    if (current && (!q || `${off.label} ${tr(off.label)}`.toLowerCase().split(' ').some((l) => l.startsWith(q))))
+      out.push({ key: 'remove', label: tr(off.label), hint: tr(off.hint), run: onClear });
     return out;
   }, [q, typed, now, current, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const sel = Math.min(active, Math.max(0, rows.length - 1));
@@ -1233,9 +1256,9 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>{tr('Remind me')}</h2>
+        <h2>{tr(heading ?? 'Remind me')}</h2>
         <p className="dialog-lede">
-          {tr('“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
+          {tr(lede ?? '“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
         </p>
         <label className="remind-custom">
           <input
