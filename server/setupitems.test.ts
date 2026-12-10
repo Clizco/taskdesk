@@ -206,7 +206,10 @@ test('setup session: own server first on a computer, GitHub only for software de
   assert.deepEqual(ids(server.ask).slice(0, 5), ['model', 'github', 'security', 'logins', 'iphone']);
   const { setupAgentPrompt } = await import('./setupPrompt.ts');
   const p = setupAgentPrompt({ platform: 'mac', items: everyday.ask, later: everyday.later, name: 'Alice' });
-  assert.match(p, /Set up the rest later.*\*\*GitHub\*\* \(id `github`\), \*\*Notifications\*\*/);
+  // The done card names the later items from the live checklist only, never from a list fixed at the start.
+  assert.match(p, /Set up the rest later" step\. For it, call `GET \/api\/setup-items` right before report_done/);
+  assert.match(p, /like GitHub and Notifications/);
+  assert.match(p, /Never name an item from this message or from memory/);
   assert.match(p, /started on this computer only/);
   assert.doesNotMatch(setupAgentPrompt({ platform: 'server', items: server.ask, name: 'Alice' }), /started on this computer only/);
 });

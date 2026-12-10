@@ -290,7 +290,7 @@ export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
   const used = Math.max(0, Math.min(100, Math.round(w.pct)));
   return (
     // The same as the iPhone: the bar fills with what is used, the number says the same, red from 90 %.
-    <div className={`ubar ${used >= 90 ? 'full' : ''}`}>
+    <div className={`ubar ${used >= 90 ? 'full' : ''}`} title={w.resetsAt ? `${label}: ${resetText(w.resetsAt)}` : undefined}>
       <div className="ubar-top">
         <span>
           {label} <b>{tr('{n}% used', { n: used })}</b>

@@ -492,8 +492,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "Get more Claude usage…": "Mehr Claude-Nutzung holen…",
   "claude.ai › Settings › Usage: extra usage and limit resets": "claude.ai › Einstellungen › Nutzung: Zusatznutzung und Limit-Resets",
   "Get more usage… ({extra})": "Mehr Nutzung holen… ({extra})",
-  "Opens claude.ai › Settings › Usage in your browser": "Öffnet claude.ai › Einstellungen › Nutzung in deinem Browser",
-  "Free limit resets, when your plan has them, are on claude.ai.": "Kostenlose Limit-Resets, wenn dein Plan sie hat, gibt es auf claude.ai.",
 
   // The add-provider wizard (web/ProviderWizard.tsx, web/providerwizard.ts)
   "Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents": "Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI und andere Coding-Agenten",

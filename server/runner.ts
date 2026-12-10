@@ -34,7 +34,7 @@ import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
-import { chainParent, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
+import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { gateOutgoing } from './outgoingreq.ts';
@@ -69,7 +69,7 @@ import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, t
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
-import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
@@ -4090,20 +4090,38 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
   }
 }
 
-/** The entry before a message in the session. Local sessions: from the session file (it is the truth: a stopped turn,
- *  a compaction or a message folded into a running turn all show there). Else from what the chat event recorded.
- *  null: the message started the session. undefined: not known. */
+/** The parent of a person's message as Claude Code wrote it in the session file, where the session runs. undefined:
+ *  not found (the file or the place is not reachable, or the entry is not there). Never null (a chain start): the
+ *  caller then keeps what it noted, which knows about compactions. */
+async function parentFromSessionFile(task: Task, place: Place, ev: UserEv): Promise<string | undefined> {
+  const needle = ev.uuid ? uuidNeedle(ev.uuid) : null;
+  const remote = isRemote(place);
+  const script = needle ? sessionGrepScript(task.sessionId!, needle, remote ? placeConfigDir(MIRROR) : CONFIG_DIR) : null;
+  if (!script) return undefined;
+  let out = '';
+  if (remote) out = (await sshRun(place, script, 20_000).catch(() => null))?.out ?? '';
+  else if (isMacPlace(place)) {
+    const person = isMultiplayer() ? (taskOwner(task)?.id ?? null) : null;
+    const r = await execOnMac(person, { script, cwd: '~', taskId: task.id, label: 'find the rewind point', timeoutMs: 20_000, maxBytes: 8 << 20 }).catch(() => null);
+    out = r?.out.toString('utf8') ?? '';
+  } else out = await readSessionFile(task, script, 'taskdesk-rewind');
+  return chainParent(out, ev.uuid!) ?? undefined;
+}
+
+/** The entry before a message in the session, from the session file (it is the truth: a stopped turn, a compaction
+ *  or a message folded into a running turn all show there); what the chat event recorded only when the file cannot be
+ *  read. null: the message started the session. undefined: not known. */
 async function parentOf(task: Task, ev: UserEv): Promise<string | null | undefined> {
-  const here = !isRemote(getPlace(task.place)) && !isMacPlace(getPlace(task.place)) && !!task.sessionId;
-  // A shared server: the person's session file, read as them. The parent noted from the stream is only the fallback,
-  // it can name an entry Claude Code never wrote (after a stopped turn), and resuming at it fails.
-  if (here && isMultiplayer()) {
-    const needle = ev.uuid ? uuidNeedle(ev.uuid) : null;
-    const script = needle ? sessionGrepScript(task.sessionId!, needle) : null;
-    const parent = script ? chainParent(await readSessionFile(task, script, 'taskdesk-rewind'), ev.uuid!) : undefined;
-    return parent ?? ev.parentUuid;
+  if (!task.sessionId) return ev.parentUuid;
+  const place = getPlace(task.place);
+  // Where the session file is not the service's to read with the SDK (a shared server: the person's home; another
+  // place; the person's computer), read the entry from the file where the session runs. The parent noted from the
+  // stream is only the fallback: it can name an entry Claude Code never wrote (after a stopped turn), and resuming at
+  // it fails with "No message found with message.uuid".
+  if (isMultiplayer() || isRemote(place) || isMacPlace(place)) {
+    const fromFile = await parentFromSessionFile(task, place, ev);
+    return fromFile ?? ev.parentUuid;
   }
-  if (!here) return ev.parentUuid;
   const msgs = await getSessionMessages(task.sessionId!, { dir: task.cwd }).catch(() => null);
   if (!msgs) return ev.parentUuid;
   const i = msgs.findIndex((m) => m.uuid === ev.uuid);

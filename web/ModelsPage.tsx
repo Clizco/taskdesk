@@ -51,14 +51,6 @@ function keepOnScreen(el: HTMLElement | null) {
 
 export const openClaudeUsage = () => void window.open(CLAUDE_USAGE_URL, '_blank', 'noreferrer');
 
-/** The account is out of room: limited, a window at 100 %, or a model at its share of the week. */
-export function outOfRoom(a: Pick<TeamAccount, 'limitedUntil' | 'usage'>): boolean {
-  const u = a.usage;
-  if (a.limitedUntil) return true;
-  if (!u) return false;
-  return [u.fiveHour, u.sevenDay].some((w) => (w?.pct ?? 0) >= 100) || (u.scoped ?? []).some((s) => s.pct >= (s.capPct ?? 100));
-}
-
 /** Extra usage in words: "Extra usage: off", "Extra usage: $12.50 of $50.00 used", "Extra usage: on"; empty when not known. */
 export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefined): string {
   if (!x) return '';
@@ -347,8 +339,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const accountRow = (a: TeamAccount, pos: number) => {
     const canManage = admin || a.owner === me;
     const st = accountState(a);
-    // Out of room: "Get more usage…" leaves the ⋯ menu and shows as a button under the bars.
-    const full = canManage && a.hasToken && !a.problem && outOfRoom(a);
     const extra = extraText(a.usage?.extra);
     const items: Item[] = [
       ...(pos >= 0 && usable.length > 1
@@ -361,7 +351,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canManage && (a.expired || !a.hasToken) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
       ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
       ...(admin ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
-      ...(canManage && a.hasToken && !full ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
+      ...(canManage && a.hasToken ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
       ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
     ];
     return (
@@ -378,14 +368,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         bars={a.mayUse && !a.problem && a.usage ? <UsageBars usage={a.usage} /> : undefined}
         items={items}
       >
-        {full && (
-          <div className="mrow-more">
-            <Button size="sm" onClick={openClaudeUsage} title={tr('Opens claude.ai › Settings › Usage in your browser')}>
-              {tr('Get more usage…')}
-            </Button>
-            <span className="muted small">{[extra, tr('Free limit resets, when your plan has them, are on claude.ai.')].filter(Boolean).join(' · ')}</span>
-          </div>
-        )}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
         {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
@@ -586,13 +568,15 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                     Claude <span className="muted">· {tr('tasks use the first account with room')}</span>
                   </span>
                 </div>
-                {usable.map((a, i) => accountRow(a, i))}
-                {notShared.map((a) => accountRow(a, -1))}
+                <div className="mcards">
+                  {usable.map((a, i) => accountRow(a, i))}
+                  {notShared.map((a) => accountRow(a, -1))}
+                </div>
               </div>
             ) : (
               <div className="pcards">
                 <div className="acct-section pcards-vendor">{sel.label}</div>
-                {sel.list.map(providerRow)}
+                <div className="mcards">{sel.list.map(providerRow)}</div>
                 {sel.list.some((p) => p.kind === 'openrouter') && <p className="acct-note">{tr("Hosted open models run on other companies' servers. Keep customer data out of tasks on them.")}</p>}
               </div>
             )}

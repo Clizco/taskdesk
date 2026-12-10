@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chainParent, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
+import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
 
 const SID = 'dbd9c994-bbff-48ea-bf5e-ad78928ce74a';
 const TOOL_RESULT = '7968ff6c-0000-4000-8000-000000000001';
@@ -51,6 +51,28 @@ test('sessionGrepScript + chainParent find the entry in a real session file', ()
     const out = execFileSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, HOME: home } });
     assert.equal(out.trim().split('\n').length, 1, 'only the entry itself, not its child');
     assert.equal(chainParent(out, MSG), SYNTHETIC);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('sessionGrepScript reads where Claude Code keeps sessions: CLAUDE_CONFIG_DIR, ~/.claude, or the mirror of another place', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sessfile-'));
+  const put = (dir: string) => {
+    fs.mkdirSync(path.join(dir, 'projects', '-tmp-proj'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'projects', '-tmp-proj', `${SID}.jsonl`), lines.join('\n') + '\n');
+  };
+  const run = (configDir: string, env: Record<string, string>) =>
+    execFileSync('bash', ['-c', sessionGrepScript(SID, uuidNeedle(MSG)!, configDir)! + '; true'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: home, ...env } });
+  try {
+    // A place: Claude Code there runs with the mirror as its config folder.
+    put(path.join(home, '.taskdesk-mirror', 'claude'));
+    assert.equal(chainParent(run(placeConfigDir('.taskdesk-mirror/claude'), {}), MSG), SYNTHETIC);
+    assert.equal(run(CONFIG_DIR, {}), '', 'not in ~/.claude');
+    // The person's computer with its own CLAUDE_CONFIG_DIR.
+    const own = path.join(home, 'cfg');
+    put(own);
+    assert.equal(chainParent(run(CONFIG_DIR, { CLAUDE_CONFIG_DIR: own }), MSG), SYNTHETIC);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
