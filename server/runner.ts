@@ -34,6 +34,7 @@ import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
+import { chainParent, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { gateOutgoing } from './outgoingreq.ts';
@@ -3139,18 +3140,15 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
  * here, after the turn: read as the person (their home; their user is the only one who may read it). A miss is fine —
  * the row then shows the sizes alone.
  */
-async function compactionSummary(task: Task): Promise<string | null> {
-  const sid = task.sessionId;
-  if (!sid || !/^[0-9a-f-]{8,64}$/i.test(sid)) return null;
-  // The newest summary row of the session file: {"type":"user","isCompactSummary":true,"message":{"content":[…]}}
-  const script = `f=$(ls -t "$HOME"/.claude/projects/*/${sid}.jsonl 2>/dev/null | head -1); [ -n "$f" ] && grep -h '"isCompactSummary":true' "$f" | tail -1`;
-  let out = '';
+/** What a shell script prints that reads the task's session file: as the task's owner on a shared server (through
+ *  the wrapper: the service user may not read the person's home), else directly. '' when it fails. */
+async function readSessionFile(task: Task, script: string, label: string): Promise<string> {
   try {
     const owner = isMultiplayer() ? taskOwner(task) : null;
     if (owner) {
-      // Through the wrapper: the service user may not read the person's home. `bash -l` may print its profile first.
-      out = await new Promise<string>((resolve) => {
-        const child = runAs(owner, 'pty', ['-c', script, 'taskdesk-summary'], { cwd: task.cwd, unit: `td-sum-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
+      // `bash -l` may print its profile first: the readers skip lines that are not theirs.
+      return await new Promise<string>((resolve) => {
+        const child = runAs(owner, 'pty', ['-c', script, label], { cwd: task.cwd, unit: `td-sum-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
         let buf = '';
         const done = (v: string) => resolve(v);
         child.stdout?.on('data', (d: Buffer) => { buf += d.toString(); });
@@ -3160,12 +3158,20 @@ async function compactionSummary(task: Task): Promise<string | null> {
         child.once('exit', () => done(buf));
         setTimeout(() => { child.kill(); done(buf); }, 15_000).unref();
       });
-    } else {
-      out = execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
     }
+    return execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
-    return null;
+    return '';
   }
+}
+
+async function compactionSummary(task: Task): Promise<string | null> {
+  const sid = task.sessionId;
+  if (!sid || !/^[0-9a-f-]{8,64}$/i.test(sid)) return null;
+  // The newest summary row of the session file: {"type":"user","isCompactSummary":true,"message":{"content":[…]}}
+  const script = `f=$(ls -t "$HOME"/.claude/projects/*/${sid}.jsonl 2>/dev/null | head -1); [ -n "$f" ] && grep -h '"isCompactSummary":true' "$f" | tail -1`;
+  const out = await readSessionFile(task, script, 'taskdesk-summary');
+  if (!out) return null;
   // The last line that is the summary row: a login profile may have written lines before it.
   for (const line of out.split('\n').reverse()) {
     const s = line.trim();
@@ -4088,8 +4094,16 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
  *  a compaction or a message folded into a running turn all show there). Else from what the chat event recorded.
  *  null: the message started the session. undefined: not known. */
 async function parentOf(task: Task, ev: UserEv): Promise<string | null | undefined> {
-  const local = !isMultiplayer() && !isRemote(getPlace(task.place)) && !isMacPlace(getPlace(task.place)) && !!task.sessionId;
-  if (!local) return ev.parentUuid;
+  const here = !isRemote(getPlace(task.place)) && !isMacPlace(getPlace(task.place)) && !!task.sessionId;
+  // A shared server: the person's session file, read as them. The parent noted from the stream is only the fallback,
+  // it can name an entry Claude Code never wrote (after a stopped turn), and resuming at it fails.
+  if (here && isMultiplayer()) {
+    const needle = ev.uuid ? uuidNeedle(ev.uuid) : null;
+    const script = needle ? sessionGrepScript(task.sessionId!, needle) : null;
+    const parent = script ? chainParent(await readSessionFile(task, script, 'taskdesk-rewind'), ev.uuid!) : undefined;
+    return parent ?? ev.parentUuid;
+  }
+  if (!here) return ev.parentUuid;
   const msgs = await getSessionMessages(task.sessionId!, { dir: task.cwd }).catch(() => null);
   if (!msgs) return ev.parentUuid;
   const i = msgs.findIndex((m) => m.uuid === ev.uuid);
