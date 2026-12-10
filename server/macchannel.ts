@@ -348,6 +348,11 @@ type Job = {
   timeoutMs: number;
   /** The Mac agent instance (hello's "agent") it was sent to, null while not sent yet. */
   sentTo: string | null;
+  /** The person's sudo password for this one run (a card's Run with a password): only in the message sent to the
+   *  computer, never in `msg` (kept, logged); zeroed when the run ends (runOnMac). */
+  sudo?: Buffer;
+  /** A card's command: its last lines while it runs (the computer's `progress`). */
+  progress?: (tail: string) => void;
 };
 /** Jobs per (person, macId) (`jobKey`). */
 const jobs = new Map<string, Map<string, Job>>();
@@ -821,6 +826,10 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       changed(person);
       return;
     }
+    if (m.t === 'progress' && typeof m.id === 'string') {
+      jobs.get(jk)?.get(m.id)?.progress?.(String((m as { tail?: unknown }).tail ?? '').slice(-LIVE_TAIL));
+      return;
+    }
     if (m.t === 'result' && typeof m.id === 'string') {
       // The Mac keeps a result until it hears this (it sends it again after a reconnect).
       send({ t: 'ack', id: m.id });
@@ -923,7 +932,7 @@ function resumeJobs(conn: Conn) {
     j.away = null;
     const left = Math.max(j.timeoutMs - (Date.now() - j.started), 1_000);
     j.sentTo = conn.agent;
-    conn.ws.send(JSON.stringify({ ...j.msg, timeoutMs: left, resume: true }));
+    conn.ws.send(JSON.stringify({ ...j.msg, timeoutMs: left, resume: true, ...(j.sudo?.length ? { sudo: j.sudo.toString('utf8') } : {}) }));
   }
 }
 
@@ -1242,8 +1251,25 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 
 export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string };
 
-/** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */
-export async function runOnMac(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string): Promise<MacResult> {
+/** How much of a running command's output the card shows (`progress`). */
+const LIVE_TAIL = 2_000;
+
+/** A sudo password for one run of a card's command: the person types it on the card (routes/tasks.ts), it goes only
+ *  in the job message to the computer (electron/askpass.cjs there), never into an event, a log, the agent's text or
+ *  a broadcast. */
+export type RunOpts = { sudo?: Buffer; progress?: (tail: string) => void };
+
+/** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result.
+ *  `opts.sudo` is zeroed when the run ends. */
+export async function runOnMac(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string, opts: RunOpts = {}): Promise<MacResult> {
+  try {
+    return await runOnMac0(person, taskId, cmd, approvedBy, opts);
+  } finally {
+    opts.sudo?.fill(0);
+  }
+}
+
+async function runOnMac0(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string, opts: RunOpts): Promise<MacResult> {
   const started = Date.now();
   const shown = cmd.action ? actionLabel(cmd.action) : cmd.command;
   const resolved = cmd.mac ? resolveMac(person, cmd.mac) : null;
@@ -1253,6 +1279,8 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     r = { exitCode: null, output: '', ms: 0, error: resolved.error };
   } else if (!conn?.ready) {
     r = { exitCode: null, output: '', ms: 0, error: 'The computer is not connected.', offline: true, ...(resolved?.ok ? { mac: resolved.name } : {}) };
+  } else if (opts.sudo && (cmd.action || !conn.info.caps.includes('sudo'))) {
+    r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: cmd.action ? 'A password goes only with a command.' : 'Taskdesk on the computer is too old to take a sudo password from the card: update it there.' };
   } else {
     const id = randomUUID();
     const timeoutMs = Math.min(Math.max(cmd.timeoutMs ?? MAX_MS, 1_000), MAX_MS);
@@ -1260,7 +1288,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const macId = conn.node.id;
     const base = cmd.action
       ? { t: 'action', id, name: cmd.action.name, args: cmd.action.args ?? {} }
-      : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}) };
+      : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}), ...(opts.progress && conn.info.caps.includes('live') ? { live: true } : {}) };
     const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
@@ -1284,9 +1312,10 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
         if (j.away) clearTimeout(j.away);
         resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
       }, timeoutMs + 15_000);
-      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
+      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent, ...(opts.sudo ? { sudo: opts.sudo } : {}), ...(opts.progress ? { progress: opts.progress } : {}) };
       jobsOf(key, macId).set(id, job);
-      conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+      // The password only in this message (and a resend of it, resumeJobs), never in `msg`.
+      conn.ws.send(JSON.stringify({ ...msg, timeoutMs, ...(opts.sudo?.length ? { sudo: opts.sudo.toString('utf8') } : {}) }));
     });
     r = refused ? { exitCode: null, output: '', ms: 0, mac: conn.host, error: refused } : await send(grant);
     // The Mac does not know the grant the server sent (it dropped its grants: a new pairing, a restart before it kept
@@ -1432,7 +1461,7 @@ export function setMacNotify(fn: Notify) {
  * A Mac command of a card runs: the person clicked "Run on Mac", or an agent's run_on_mac while the Mac is away.
  * Online: it runs now. Offline: it waits on the card and runs when the Mac connects.
  */
-export function approveCardCommand(taskId: string, askId: string, index: number, approver: string): 'running' | 'queued' {
+export function approveCardCommand(taskId: string, askId: string, index: number, approver: string, sudo?: Buffer): 'running' | 'queued' {
   const task = getTask(taskId);
   const ask = findAsk(taskId, askId);
   const cmd = ask?.commands[index];
@@ -1440,25 +1469,40 @@ export function approveCardCommand(taskId: string, askId: string, index: number,
   if (ask.answered) throw new Error('The card is answered already.');
   // A second click while it waits or runs changes nothing.
   const now = (ask as { mac?: MacState }).mac?.[index];
-  if (now) return now.state;
+  if (now) {
+    sudo?.fill(0);
+    return now.state;
+  }
   const person = task.owner ?? null;
   const target = resolveMac(person, cmd.mac);
   const ready = target.ok ? target.online : false;
   if (!ready) {
+    // A password is never kept to wait for the computer.
+    if (sudo) {
+      sudo.fill(0);
+      throw new Error('Your computer is not connected: a command with a password runs only while it is. Run it again when it is back.');
+    }
     setState(taskId, ask, index, { state: 'queued', by: approver });
     return 'queued';
   }
-  void runCard(taskId, askId, index, approver);
+  void runCard(taskId, askId, index, approver, sudo);
   return 'running';
 }
 
-async function runCard(taskId: string, askId: string, index: number, approver: string) {
+async function runCard(taskId: string, askId: string, index: number, approver: string, sudo?: Buffer) {
   const ask0 = findAsk(taskId, askId);
   const cmd = ask0?.commands[index];
   const task = getTask(taskId);
-  if (!ask0 || !cmd || !task) return;
+  if (!ask0 || !cmd || !task) {
+    sudo?.fill(0);
+    return;
+  }
   setState(taskId, ask0, index, { state: 'running', by: approver });
-  const r = await runOnMac(task.owner ?? null, taskId, cmd, approver);
+  // Its last lines go live to the task owner's windows (web/Mac.tsx MacCmd); never stored, never to the agent.
+  const owner = task.owner ?? undefined;
+  const live = (tail: string, done = false) => broadcast({ type: 'mac-progress', taskId, askId, index, tail: cmd.secret ? '' : tail, ...(done ? { done: true } : {}), ...(owner ? { person: owner } : {}) });
+  const r = await runOnMac(task.owner ?? null, taskId, cmd, approver, { sudo, progress: (t) => live(t) });
+  live('', true);
   const ask = findAsk(taskId, askId);
   const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.');
   if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
@@ -1489,14 +1533,22 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
   // A run_on_mac that asked first: the run answers the card, the agent gets the result either way.
   // (The runner never answers a proposal card itself, so it is marked here.)
   if (isAsk) patchEvent(taskId, card.askId, { answered: true });
-  if (isAsk) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}\nContinue.`, 'continue', card.askId);
+  if (isAsk) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}${code !== 0 && sudoWanted(r) ? `\n${SUDO_VIA_CARD(userName(t.owner ?? null), 'computer')}` : ''}\nContinue.`, 'continue', card.askId);
   if (lateRun) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}\n(It waited for the computer and ran when the computer came back.)`, 'continue');
   // Who ran it is the owner's Mac; `approver` can be "without asking (…’s setting)", which is no name.
   const next = afterCardCommand(getEvents(taskId), card.askId, code, `${userName(t.owner ?? null)}’s Mac`);
   if (next.action === 'answer') notify(taskId, next.text, 'continue', card.askId);
   else if (next.action === 'inform') notify(taskId, next.text, 'wait');
-  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open; fix the cause or ask again.`, 'wait');
+  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\n${sudoWanted(r) ? `${SUDO_ON_CARD}\n` : ''}The card stays open; fix the cause or ask again.`, 'wait');
 }
+
+/** sudo asked for a password and got none (no terminal on the computer): electron/askpass.cjs SUDO_NEEDS_PASSWORD. */
+export const SUDO_NEEDS_PASSWORD = /sudo: (a terminal is required|a password is required|no tty present|no askpass program)/i;
+export const sudoWanted = (r: Pick<MacResult, 'output' | 'error'>) => SUDO_NEEDS_PASSWORD.test(`${r.output}\n${r.error ?? ''}`);
+/** What the agent hears when sudo wanted a password: the card's command field takes it (the agent never sees it). */
+/** run_on_mac's run hit sudo's password prompt: the agent puts the command on a card, where the person types it. */
+export const SUDO_VIA_CARD = (n: string, cw: string) => `sudo needs ${n}'s password, and run_on_mac has no terminal to type it. Do not ask for the password in the chat and do not work around it: put this command on an ask_user card as a command with where: "mac". On the card ${n} types the password into a field at the command and runs it on their ${cw}; only sudo gets it, you never see it.`;
+export const SUDO_ON_CARD = 'sudo needs the password of the person here. Do not ask for it in the chat and do not work around it: the card shows a password field at this command; they type it there and run it, and only sudo gets it.';
 
 const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
 

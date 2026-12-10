@@ -134,6 +134,7 @@ import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } 
 import { SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { onMacProgress } from "./macprogress.ts";
 import { stepFromLeft, upNext } from "./inbox.ts";
 
 /**
@@ -2079,6 +2080,9 @@ export function App() {
         } else if (msg.type === "chromebridge") {
           // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
           window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));
+        } else if (msg.type === "mac-progress") {
+          // A card's command on my computer: its last lines while it runs (Mac.tsx MacCmd).
+          onMacProgress(msg);
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {
@@ -2709,12 +2713,13 @@ export function App() {
   }, [tab, phone]);
 
   const runCommand = useCallback(
-    async (cmd: Command, card?: CardRef) => {
+    async (cmd: Command, card?: CardRef, sudo?: string) => {
       if (!task || denied(task, "command")) return;
       try {
         // A Mac command (server mode): the click approves it; it runs on the Mac now or when the Mac is back.
+        // `sudo`: the password typed on the card for this one run (only for a card's command).
         if (cmd.where === "mac") {
-          const r = await api.command(task.id, cmd, card && { askId: card.askId, index: card.index });
+          const r = await api.command(task.id, cmd, card && { askId: card.askId, index: card.index }, card ? sudo : undefined);
           flash(r.mac === "queued" ? tr("Approved: it runs when your computer is back") : tr("Running on your computer…"));
           return;
         }

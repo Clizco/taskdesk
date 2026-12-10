@@ -51,7 +51,8 @@ export type DockProps = {
   onAnswer: (reply: string, askId: string) => void;
   /** A button of a proposal ("Taskdesk suggests"). */
   onProposal: (reply: string, askId: string) => void;
-  onCommand: (c: Command, card: CardRef) => void;
+  /** `sudo`: the password typed at a computer command for this one run (Mac.tsx MacCmd). */
+  onCommand: (c: Command, card: CardRef, sudo?: string) => unknown;
   onExplain: (cardId: string, index: number) => void;
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onArchive: () => void;
@@ -196,6 +197,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                     can={canDo(task, "command")}
                     tip={tipFor(task, "command", "")}
                     onRun={() => p.onCommand(c, { askId: ask.id, index: ci })}
+                    onRunSudo={(pw) => p.onCommand(c, { askId: ask.id, index: ci }, pw)}
+                    card={{ askId: ask.id, index: ci }}
                   />
                 );
               const ok = run?.exitCode === 0;

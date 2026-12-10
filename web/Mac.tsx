@@ -15,6 +15,7 @@ import { isTyping } from './typing.ts';
 import { Badge, Dot, Notice, Segmented } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
+import { lastLines, sudoAsked, sudoWrong, useMacTail, usesSudo } from './macprogress.ts';
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -455,6 +456,8 @@ export function MacCmd({
   can,
   tip,
   onRun,
+  onRunSudo,
+  card,
   cardButtons,
 }: {
   c: Command;
@@ -465,6 +468,11 @@ export function MacCmd({
   can: boolean;
   tip: string;
   onRun: () => void;
+  /** Run it with the sudo password typed at it (the open card only): the field shows when the command calls sudo or
+   *  its last run asked for a password. */
+  onRunSudo?: (password: string) => unknown;
+  /** Which card and command it is: its live lines (macprogress.ts). */
+  card?: { askId: string; index: number };
   /** A run_on_mac card: its options (Run on my computer / Always / Don't run) start it; the button only shows the state. */
   cardButtons?: boolean;
 }) {
@@ -481,6 +489,22 @@ export function MacCmd({
   }, [clicked]);
   const shown = state ?? clicked ?? undefined;
   const ok = run?.exitCode === 0;
+  // sudo's password, typed here for one run: kept only in this field until Run, then cleared (never stored).
+  const [pw, setPw] = useState("");
+  const tail = useMacTail(card?.askId, card?.index);
+  const asked = sudoAsked(run?.output);
+  const wrong = sudoWrong(run?.output);
+  const sudoField = live && !cardButtons && !!onRunSudo && !c.action && !shown && (usesSudo(c.command) || asked || wrong);
+  // Empty field: it runs without a password (sudo may not ask on this computer).
+  const runSudo = () => {
+    if (!online || !can) return;
+    const typed = pw;
+    setPw("");
+    setClicked({ state: "running", by: "you" });
+    if (typed) onRunSudo?.(typed);
+    else onRun();
+  };
+  const out = shown?.state === "running" ? (tail ? lastLines(tail) : "") : run && !c.secret && live ? lastLines(run.output ?? "") : "";
   const name = mac?.side === "server" ? (mac.host ?? mac.paired?.name ?? tr("your computer")) : tr("your computer");
   const label = tr(shown?.state === "running" ? "Running on the computer…" : shown?.state === "queued" ? "Waits for the computer" : run ? "Run again on computer" : online ? "Run on computer" : "Approve for later");
   return (
@@ -502,7 +526,7 @@ export function MacCmd({
         <IconButton onClick={() => navigator.clipboard.writeText(c.command)} tip={tr("Copy")} label={tr("Copy the command")}>
           <I.copy />
         </IconButton>
-        {live && (!cardButtons || shown) && (
+        {live && (!cardButtons || shown) && !sudoField && (
           <Button
             size="sm"
             variant={ok || shown ? "outline" : "primary"}
@@ -525,6 +549,42 @@ export function MacCmd({
           </Button>
         )}
       </div>
+      {sudoField && (
+        <form
+          className="mac-sudo"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            runSudo();
+          }}
+        >
+          <I.lock />
+          <input
+            type="password"
+            className="plain"
+            name="sudo-password"
+            autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            spellCheck={false}
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            placeholder={wrong ? tr("Wrong password: type it again") : tr("Password for sudo on {name}", { name })}
+            aria-label={tr("Password for sudo on {name}", { name })}
+            disabled={!online || !can}
+            maxLength={1024}
+          />
+          <Button type="submit" size="sm" variant={ok ? "outline" : "primary"} disabled={!online || !can} tip={!can ? tip : !online ? tr("A command with a password runs only while your computer is connected") : tr("Runs it once with this password; only sudo on {name} gets it, the agent never sees it and nothing keeps it", { name })}>
+            {run ? <I.repeat /> : <I.play />} {label} {n && <kbd>{n}</kbd>}
+          </Button>
+        </form>
+      )}
+      {sudoField && (asked || wrong) && <div className="mac-sudo-note">{wrong ? tr("sudo did not take the password. Type it again and run.") : tr("sudo needs your password. Type it and run.")}</div>}
+      {out && (
+        <pre className={`mac-live${shown?.state === "running" ? " running" : ""}`} aria-live="polite" data-tip={shown?.state === "running" ? tr("The last lines while it runs") : tr("The last lines of its output")}>
+          {out}
+        </pre>
+      )}
       {live && !shown && !run && (
         <div className="mac-foot">
           <Dot tone={online ? "ok" : "muted"} /> <span className="hint">{online ? tr("{name} is connected", { name }) : tr("Computer offline")}</span>

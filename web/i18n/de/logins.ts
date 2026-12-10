@@ -578,4 +578,13 @@ export const DE_LOGINS: Record<string, string> = {
   'Give phone {n} vaults': 'Handy {n} Tresore geben',
   "Make this computer's key for your vaults (Secure Enclave) · C": 'Den Schlüssel dieses Computers für deine Tresore erzeugen (Secure Enclave) · C',
   '“Asks you” and “Never for agents” need a device that holds their key: set up this computer above, or the phone app (Settings › Protected).': '„Fragt dich“ und „Nie für Agenten“ brauchen ein Gerät, das ihren Schlüssel hat: richte oben diesen Computer ein oder die Handy-App (Einstellungen › Geschützt).',
+  // A sudo command of a card on the computer (Mac.tsx MacCmd)
+  'Wrong password: type it again': 'Falsches Passwort: gib es noch einmal ein',
+  'Password for sudo on {name}': 'Passwort für sudo auf {name}',
+  'A command with a password runs only while your computer is connected': 'Ein Befehl mit Passwort läuft nur, solange dein Computer verbunden ist',
+  'Runs it once with this password; only sudo on {name} gets it, the agent never sees it and nothing keeps it': 'Führt ihn einmal mit diesem Passwort aus; nur sudo auf {name} bekommt es, der Agent sieht es nie und nichts speichert es',
+  'sudo did not take the password. Type it again and run.': 'sudo hat das Passwort nicht angenommen. Gib es noch einmal ein und führe den Befehl aus.',
+  'sudo needs your password. Type it and run.': 'sudo braucht dein Passwort. Gib es ein und führe den Befehl aus.',
+  'The last lines while it runs': 'Die letzten Zeilen, während er läuft',
+  'The last lines of its output': 'Die letzten Zeilen seiner Ausgabe',
 };

@@ -27,8 +27,11 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
+const { startAskpass } = require('./askpass.cjs');
 
 const OUTPUT_MAX = 20_000;
+/** How much of a running card command's output goes to the card (`progress`). */
+const LIVE_TAIL = 2_000;
 const FILE_MAX = 200_000;
 const KEEP_MS = 30 * 60_000;
 /** One local OK lasts this long for its task (the Mac guard's default is 2 h; a task's working day here). */
@@ -125,7 +128,9 @@ function machine(home = os.homedir()) {
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
 // "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
-const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : [])];
+// "live": a card's command sends its last lines while it runs. "sudo": a card's command may bring the person's sudo
+// password for that one run (askpass.cjs); not on Windows (no sudo there).
+const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume', 'sudo']), 'chrome-extra', 'live', ...(cua ? ['cua'] : [])];
 
 /** The hello: who this computer is and what it can do. */
 function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {
@@ -249,6 +254,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   function onJob(m) {
     const id = m.id;
+    // A sudo password the person typed on the card (one run only, askpass.cjs): out of the message at once, so it is
+    // in no dialog, log or kept result.
+    const sudo = typeof m.sudo === 'string' && m.t === 'run' ? m.sudo : undefined;
+    delete m.sudo;
     const known = jobs.get(id);
     if (known) {
       if (known.state === 'done') sendNow({ t: 'result', id, ...known.result });
@@ -258,15 +267,30 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     status.runs++;
     void (async () => {
       const ok = await allowedHere(m);
-      const r = ok.ok ? await execute(m) : { exitCode: null, output: '', ms: 0, error: ok.error };
+      // A card's command (`live`): its last lines go to the card while it runs, at most once a second.
+      let last = 0;
+      let pending = null;
+      let tail = '';
+      const onOutput = m.live === true ? (t) => {
+        tail = t;
+        if (pending) return;
+        pending = setTimeout(() => {
+          pending = null;
+          last = Date.now();
+          sendNow({ t: 'progress', id, tail });
+        }, Math.max(0, 1000 - (Date.now() - last)));
+      } : undefined;
+      const r = ok.ok ? await execute(m, { sudo, onOutput }) : { exitCode: null, output: '', ms: 0, error: ok.error };
+      if (pending) clearTimeout(pending);
       jobs.set(id, { state: 'done', result: r, at: Date.now() });
       log(`${m.t} ${ok.ok ? `exit ${r.exitCode}` : 'not allowed here'}`);
       sendNow({ t: 'result', id, ...r });
     })();
   }
 
-  /** One job: a command or a file action. */
-  async function execute(m) {
+  /** One job: a command or a file action. `opts.sudo`: the person's sudo password for this run; `opts.onOutput`: the
+   *  last lines while it runs. */
+  async function execute(m, opts = {}) {
     const started = Date.now();
     const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
     try {
@@ -316,7 +340,14 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       if (m.t === 'run') {
         if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
         const sh = shellFor(platform, m.command);
-        return await run(sh.bin, sh.args, cwdOf(m.cwd), timeoutMs, started);
+        if (!opts.sudo) return await run(sh.bin, sh.args, cwdOf(m.cwd), timeoutMs, started, { onOutput: opts.onOutput });
+        // sudo gets it through a one-shot askpass helper (askpass.cjs), never on a command line.
+        const ask = await startAskpass(opts.sudo);
+        try {
+          return await run(sh.bin, sh.args, cwdOf(m.cwd), timeoutMs, started, { env: ask.env, pathFirst: ask.binDir, mask: ask.mask, onOutput: opts.onOutput });
+        } finally {
+          ask.done();
+        }
       }
       const a = checkFileAction(m.name, m.args);
       if (a.error) return { exitCode: null, output: '', ms: 0, error: a.error };
@@ -348,15 +379,21 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     }
   }
 
-  function run(bin, args, cwd, timeoutMs, started) {
+  /** `extra.env`: added to the environment (SUDO_ASKPASS); `extra.mask`: on every output sent; `extra.onOutput`: the
+   *  last lines while it runs. */
+  function run(bin, args, cwd, timeoutMs, started, extra = {}) {
+    const mask = extra.mask || ((x) => x);
     return new Promise((resolve) => {
       const win = process.platform === 'win32';
       // Its own process group (a timeout stops all of it); on Windows no console window of its own.
-      const p = spawn(bin, args, { cwd, env: baseEnv(home), stdio: ['ignore', 'pipe', 'pipe'], detached: !win, windowsHide: true });
+      const env = { ...baseEnv(home), ...extra.env };
+      if (extra.pathFirst) env.PATH = [extra.pathFirst, env.PATH || '/usr/bin:/bin'].join(path.delimiter);
+      const p = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: !win, windowsHide: true });
       let out = '';
       let late = false;
       const add = (d) => {
         out = (out + d.toString()).slice(-OUTPUT_MAX * 2);
+        if (extra.onOutput) extra.onOutput(mask(out.slice(-LIVE_TAIL)));
       };
       p.stdout.on('data', add);
       p.stderr.on('data', add);
@@ -366,12 +403,12 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       }, timeoutMs);
       p.on('error', (e) => {
         clearTimeout(t);
-        resolve({ exitCode: null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
+        resolve({ exitCode: null, output: mask(out).slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
       });
       p.on('close', (code, signal) => {
         clearTimeout(t);
         const cut = signal || late;
-        resolve({ exitCode: code ?? null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, ...(cut ? { error: `stopped${signal ? ` (${signal})` : ''}${late ? ' after the time limit' : ''}` } : {}) });
+        resolve({ exitCode: code ?? null, output: mask(out).slice(-OUTPUT_MAX), ms: Date.now() - started, ...(cut ? { error: `stopped${signal ? ` (${signal})` : ''}${late ? ' after the time limit' : ''}` } : {}) });
       });
     });
   }

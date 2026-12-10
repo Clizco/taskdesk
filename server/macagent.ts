@@ -18,6 +18,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { createRequire } from 'node:module';
 import { relayPasskey } from './macbrowser.ts';
 import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey, forgetVault, changeable } from './macitemlogins.ts';
@@ -27,6 +28,10 @@ import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
 import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
+
+const { startAskpass } = createRequire(import.meta.url)('../electron/askpass.cjs') as { startAskpass: (pw: string) => Promise<{ env: Record<string, string>; binDir: string | null; mask: (s: string) => string; done: () => void }> };
+/** How much of a running card command's output goes to the card (`progress`). */
+const LIVE_TAIL = 2_000;
 import { addGrant, allowed, askHere, dismissHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, unpair } from './macguardmac.ts';
 
 /** The same file: real paths (links resolved, also of a file not there yet), case-insensitive like APFS on the Mac. */
@@ -105,6 +110,10 @@ export const _jobs = jobs;
 
 function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string, unknown>) {
   const id = m.id as string;
+  // A sudo password the person typed on the card (one run only, electron/askpass.cjs): taken out of the message at
+  // once, so it is in no structure that is kept, logged or sent back.
+  const sudo = typeof m.sudo === 'string' && m.t === 'run' ? m.sudo : undefined;
+  delete m.sudo;
   const known = jobs.get(id);
   if (known) {
     // Sent again after a reconnect: still running (its result comes when it ends), or done (send the result again).
@@ -123,7 +132,21 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
   jobs.set(id, { state: 'running' });
   status.runs++;
   busyChanged();
-  void execute(m).then((r) => {
+  // A card's command (`live`): its last lines go to the card while it runs, at most once a second.
+  let last = 0;
+  let pending: NodeJS.Timeout | null = null;
+  let tail = '';
+  const onOutput = m.live === true ? (t: string) => {
+    tail = t;
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      last = Date.now();
+      sendNow({ t: 'progress', id, tail });
+    }, Math.max(0, 1_000 - (Date.now() - last)));
+  } : undefined;
+  void execute(m, { sudo, onOutput }).then((r) => {
+    if (pending) clearTimeout(pending);
     const script = takeRestartMark();
     if (script) {
       restart = { script };
@@ -251,7 +274,7 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'sudo', 'live', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });
@@ -466,7 +489,7 @@ export function installChromeExtension(
 }
 
 /** One job from the server. Exported for the tests. */
-export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown; files?: unknown; openChrome?: unknown }): Promise<RunResult> {
+export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown; files?: unknown; openChrome?: unknown }, opts: { sudo?: string; onOutput?: (tail: string) => void } = {}): Promise<RunResult> {
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
   try {
@@ -479,7 +502,14 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     }
     if (m.t === 'run') {
       if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
-      return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+      if (!opts.sudo) return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started, { onOutput: opts.onOutput });
+      // sudo gets the person's password through a one-shot askpass helper (electron/askpass.cjs), never on a command line.
+      const ask = await startAskpass(opts.sudo);
+      try {
+        return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started, { env: ask.env, pathFirst: ask.binDir, mask: ask.mask, onOutput: opts.onOutput });
+      } finally {
+        ask.done();
+      }
     }
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
@@ -527,9 +557,13 @@ function cwdOf(cwd?: string): string {
   }
 }
 
-function run(bin: string, args: string[], cwd: string, timeoutMs: number, started: number): Promise<RunResult> {
+/** `extra.env`: added to the command's environment (SUDO_ASKPASS); `extra.mask`: applied to every output it sends;
+ *  `extra.onOutput`: the last lines while it runs. */
+function run(bin: string, args: string[], cwd: string, timeoutMs: number, started: number, extra: { env?: Record<string, string>; pathFirst?: string | null; mask?: (s: string) => string; onOutput?: (tail: string) => void } = {}): Promise<RunResult> {
+  const mask = extra.mask ?? ((s: string) => s);
   return new Promise((resolve) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: [KIT_BIN, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':'), TASKDESK_MAC_CHANNEL_RUN: '1', TASKDESK_RESTART_MARK: restartMark() };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: [...(extra.pathFirst ? [extra.pathFirst] : []), KIT_BIN, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':'), TASKDESK_MAC_CHANNEL_RUN: '1', TASKDESK_RESTART_MARK: restartMark(), ...extra.env };
+    // extra.env never sets PATH (askpass.cjs): pathFirst above.
     // Never the service's own sockets: a test instance started here must not bind them (env.ts).
     delete env.TASKDESK_SOCKET;
     delete env.TASKDESK_ADMIN_SOCKET;
@@ -539,17 +573,18 @@ function run(bin: string, args: string[], cwd: string, timeoutMs: number, starte
     let out = '';
     const add = (d: Buffer) => {
       out = (out + d.toString()).slice(-OUTPUT_MAX * 2);
+      extra.onOutput?.(mask(out.slice(-LIVE_TAIL)));
     };
     p.stdout.on('data', add);
     p.stderr.on('data', add);
     const t = setTimeout(() => killGroup(p, 'SIGTERM'), timeoutMs);
     p.on('error', (e) => {
       clearTimeout(t);
-      resolve({ exitCode: null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
+      resolve({ exitCode: null, output: mask(out).slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
     });
     p.on('close', (code, signal) => {
       clearTimeout(t);
-      resolve({ exitCode: code ?? null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, ...(signal ? { error: `stopped (${signal})${Date.now() - started >= timeoutMs ? ' after the time limit' : ''}` } : {}) });
+      resolve({ exitCode: code ?? null, output: mask(out).slice(-OUTPUT_MAX), ms: Date.now() - started, ...(signal ? { error: `stopped (${signal})${Date.now() - started >= timeoutMs ? ' after the time limit' : ''}` } : {}) });
     });
   });
 }

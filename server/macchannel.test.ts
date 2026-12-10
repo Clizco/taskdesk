@@ -186,6 +186,73 @@ test('secret output is neither returned nor kept', async () => {
   assert.equal(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8').includes('s3cr3t\n'), false);
 });
 
+// A stand-in for sudo on the computer: like the real one without a terminal, it reads the password from
+// $SUDO_ASKPASS (electron/askpass.cjs) and runs nothing without the right one.
+const PW = `pw-${randomBytes(6).toString('hex')}`;
+const fakeSudo = path.join(dir, 'fake-sudo');
+fs.writeFileSync(fakeSudo, `#!/bin/sh\n[ -n "$SUDO_ASKPASS" ] || { echo "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper" >&2; exit 1; }\n[ "$("$SUDO_ASKPASS")" = "${PW}" ] || { echo "sudo: 1 incorrect password attempt" >&2; exit 1; }\necho "as root: $*"\n`, { mode: 0o755 });
+
+test('a sudo command of a card runs with the password typed on the card; it is in no event, log, broadcast or agent text', { skip: process.platform === 'win32' }, async () => {
+  const seen: string[] = [];
+  const off = store.onChange((m) => seen.push(JSON.stringify(m)));
+  const before = heard.length;
+  const ask = card(`${fakeSudo} id -u; echo done`);
+  const secret = Buffer.from(PW, 'utf8');
+  assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann', secret), 'running');
+  await until(() => runsOf(ask.id).length === 1, 'sudo run');
+  off();
+  const run = runsOf(ask.id)[0] as { exitCode: number | null; output?: string };
+  assert.equal(run.exitCode, 0, run.output);
+  assert.match(run.output ?? '', /as root: id -u/);
+  assert.ok(secret.every((b) => b === 0), 'the bytes are zeroed after the run');
+  const everywhere = [
+    JSON.stringify(store.getEvents(task.id)),
+    fs.readFileSync(path.join(data, 'events', `${task.id}.jsonl`), 'utf8'),
+    fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'),
+    JSON.stringify(heard.slice(before)),
+    seen.join('\n'),
+    JSON.stringify(agent._jobs.get([...agent._jobs.keys()].at(-1)!)),
+  ].join('\n');
+  assert.equal(everywhere.includes(PW), false, 'the password shows up nowhere');
+});
+
+test('a sudo password is never kept to wait for an offline computer', async () => {
+  agent.stopMacAgent();
+  await until(() => !mc.macConnected('ann'), 'offline');
+  const ask = card(`${fakeSudo} true`);
+  const secret = Buffer.from(PW, 'utf8');
+  assert.throws(() => mc.approveCardCommand(task.id, ask.id, 0, 'Ann', secret), /not connected/);
+  assert.ok(secret.every((b) => b === 0));
+  const ev = store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: Record<number, unknown> };
+  assert.equal(ev.mac?.[0], undefined, 'nothing waits on the card');
+  agent.startMacAgent();
+  await until(() => mc.macConnected('ann'), 'back');
+});
+
+test('sudo without a password: the agent hears to put it on a card, where the person types it', { skip: process.platform === 'win32' }, async () => {
+  const ask = card(`${fakeSudo} true`);
+  mc.approveCardCommand(task.id, ask.id, 0, 'Ann');
+  await until(() => heard.some((h) => h.text.includes(`${fakeSudo} true`) && h.text.includes('failed')), 'failure');
+  const msg = heard.find((h) => h.text.includes(`${fakeSudo} true`) && h.text.includes('failed'))!;
+  assert.match(msg.text, /password field at this command/);
+  const r = await mc.runOnMac('ann', task.id, { command: `${fakeSudo} true` }, 'Ann');
+  assert.ok(mc.sudoWanted(r), 'run_on_mac sees it too');
+  assert.match(mc.SUDO_VIA_CARD('Ann', 'Mac'), /ask_user card as a command with where: "mac"/);
+});
+
+test('a card command sends its last lines live while it runs, only to the task owner', { skip: process.platform === 'win32' }, async () => {
+  const seen: { type?: string; tail?: string; person?: string; done?: boolean }[] = [];
+  const off = store.onChange((m) => seen.push(m as never));
+  const ask = card('echo first line; sleep 1.5; echo second line');
+  mc.approveCardCommand(task.id, ask.id, 0, 'Ann');
+  await until(() => runsOf(ask.id).length === 1, 'run', 10_000);
+  off();
+  const live = seen.filter((m) => m.type === 'mac-progress');
+  assert.ok(live.some((m) => m.tail?.includes('first line') && !m.done), 'the first line came before the end');
+  assert.ok(live.every((m) => m.person === 'ann'), 'only the owner gets it');
+  assert.ok(live.at(-1)?.done, 'a last message says it ended');
+});
+
 test('approved while the Mac is away, it runs when the Mac is back', async () => {
   agent.stopMacAgent();
   await until(() => !mc.macConnected('ann'), 'offline');

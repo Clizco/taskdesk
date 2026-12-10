@@ -103,7 +103,7 @@ test('a Windows PC pairs like a Mac: it waits, the person trusts it; it runs com
   const st = mc.macStatus('ann');
   assert.equal(st.online, true);
   assert.equal(st.info?.home, 'C:\\Users\\ann', 'a Windows home folder is kept');
-  assert.deepEqual(st.info?.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(st.info?.caps, ['resume', 'chrome-extra', 'live']);
   assert.equal(mc.liveComputerPlatform('ann'), 'windows');
   // No task sessions or tools there: no "my computer" place, and a spawn ends with why.
   assert.equal(mc.macCanSpawn('ann'), false);
@@ -134,7 +134,7 @@ test('a Windows PC with Cua Driver: cua_pc only with "without asking", and it st
   await until(() => pc.status().state === 'connected', 'connected');
   mc.setMacAuto('ann', true);
   // Not installed yet: no Cua tools.
-  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume', 'chrome-extra', 'live']);
   assert.equal(mc.computerCua('ann'), null);
   // Installed: the app tells the server at once.
   installed = bin;
@@ -227,6 +227,6 @@ test('the whole Chrome extension goes only to a computer that writes it all (a M
   assert.equal(mc.chromeExtraOk('mac', ['spawn', 'resume']), true);
   assert.equal(mc.chromeExtraOk('windows', ['resume']), false, 'an older desktop app writes only three files');
   assert.equal(mc.chromeExtraOk('linux', ['spawn', 'resume']), false);
-  assert.equal(mc.chromeExtraOk('windows', ['resume', 'chrome-extra']), true);
+  assert.equal(mc.chromeExtraOk('windows', ['resume', 'chrome-extra', 'live']), true);
   assert.ok(computer.capsFor('linux').includes('chrome-extra'), 'this desktop app says it');
 });

@@ -34,7 +34,7 @@ import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
-import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
+import { MAX_MS, SUDO_VIA_CARD, sudoWanted, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
 import { frontingCommand, frontingRefusal } from './macpointer.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions.ts';
@@ -316,7 +316,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               command: z.string(),
               cwd: z.string().optional(),
               secret: z.boolean().optional().describe(`true when ${n} types a secret; output is not sent back`),
-              ...(computer ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s ${cw} after their click (Run on ${cw}), not in the server's terminal. Prefer run_on_mac for a single step there.`) } : {}),
+              ...(computer ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s ${cw} after their click (Run on ${cw}), not in the server's terminal. Prefer run_on_mac for a single step there, except a \`sudo\` step that needs ${n}'s password: that goes here, the card gives ${n} a password field at the command (only sudo gets it, you never see it) and shows the live output and exit code.`) } : {}),
             }),
           )
           .optional()
@@ -983,7 +983,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
   const cw = computerName(platform);
   return def(
     'run_on_mac',
-    `Run one command on ${n}'s ${cw}, only when it really concerns that machine (${mac ? 'its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files' : 'the desktop app, its browser, its local files'}). Everything else runs here on the server. When ${n} lets their ${cw} run commands without asking (their setting), it runs at once while the ${cw} is online and this call returns the output; a ${cw} away only a moment (its Taskdesk restarting, a network blip) is waited for quietly, up to ${Math.round(macGraceMs() / 1000)} s since it went away. Otherwise ${n} gets a card to run it (and while the ${cw} is offline it waits and runs when the ${cw} is back): then end your turn; the output and exit code come as the next message. ${mac ? `When the Mac guard is on (a setting of the Mac), a job also needs ${n}'s approval: Touch ID on the Mac or Face ID on the paired phone; one approval covers a time window or one step, as ${n} set it. The call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. ` : ''}Long commands (builds, installs, up to 10 min) are fine${mac ? ': the Mac stays awake while one runs, and' : ';'} a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write.${mac ? ` Named actions (prefer them over typing the kit command):\n${actionsHelp(platform)}` : ` Actions:\n${actionsHelp(platform)}`}`,
+    `Run one command on ${n}'s ${cw}, only when it really concerns that machine (${mac ? 'its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files' : 'the desktop app, its browser, its local files'}). Everything else runs here on the server. When ${n} lets their ${cw} run commands without asking (their setting), it runs at once while the ${cw} is online and this call returns the output; a ${cw} away only a moment (its Taskdesk restarting, a network blip) is waited for quietly, up to ${Math.round(macGraceMs() / 1000)} s since it went away. Otherwise ${n} gets a card to run it (and while the ${cw} is offline it waits and runs when the ${cw} is back): then end your turn; the output and exit code come as the next message. ${mac ? `When the Mac guard is on (a setting of the Mac), a job also needs ${n}'s approval: Touch ID on the Mac or Face ID on the paired phone; one approval covers a time window or one step, as ${n} set it. The call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. ` : ''}Long commands (builds, installs, up to 10 min) are fine${mac ? ': the Mac stays awake while one runs, and' : ';'} a short network drop does not lose the result. A command with \`sudo\` that needs ${n}'s password cannot get it here (no terminal): put it on an \`ask_user\` card as a command with \`where: "mac"\`; the card gives ${n} a password field for it. Read a local file with the action file.read; write one with file.write.${mac ? ` Named actions (prefer them over typing the kit command):\n${actionsHelp(platform)}` : ` Actions:\n${actionsHelp(platform)}`}`,
     {
       why: z.string().min(1).max(300).describe(`One sentence for ${n}: what it does and why it must run on the ${cw}.`),
       command: z.string().optional().describe(`A shell command (${mac ? 'zsh, login shell; the kit is on the PATH as taskdesk' : platform === 'windows' ? 'PowerShell' : 'the login shell'}). Leave out when you use action.`),
@@ -1048,7 +1048,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
           // An older card of this task waits for the same command: it is done now, so it must not stay "Needs you".
           const dup = r.exitCode === 0 ? closableAsks(taskId).filter((a) => a.commands.some((c) => c.where === 'mac' && c.command === cmd.command)) : [];
           for (const a of dup) closeAsk(taskId, a.id, `Ran without the card (exit code 0).`);
-          return text(resultText(cmd, r, `ran ${by}`) + (dup.length ? `\nClosed the older card(s) that waited for the same command.` : ''), r.exitCode !== 0);
+          return text(resultText(cmd, r, `ran ${by}`) + (dup.length ? `\nClosed the older card(s) that waited for the same command.` : '') + (r.exitCode !== 0 && sudoWanted(r) ? `\n${SUDO_VIA_CARD(n, cw)}` : ''), r.exitCode !== 0);
         }
       }
       const ev = addEvent(taskId, {

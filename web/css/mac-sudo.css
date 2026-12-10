@@ -1,0 +1,9 @@
+/* mac-sudo: loaded after styles.css (main.tsx imports every file in web/css). */
+/* A computer command of a card that calls sudo (Mac.tsx MacCmd): a password field for that one run, and the command's
+   last lines while it runs and when it is done (macprogress.ts). */
+.mac-sudo { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.mac-sudo > svg { flex: none; width: 14px; height: 14px; color: var(--ink-muted); }
+.mac-sudo input { flex: 1; min-width: 0; }
+.mac-sudo-note { margin-top: 4px; font-size: var(--fs-xs); color: var(--warn); }
+.mac-live { margin: 6px 0 0; max-height: 9.5em; overflow: auto; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.mac-live.running { color: var(--ink); }

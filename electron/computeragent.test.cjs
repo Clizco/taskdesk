@@ -49,14 +49,14 @@ test('the hello says the platform; only Linux offers task sessions (spawn)', () 
   const w = a.helloOf({ platform: 'windows', host: 'alice-pc', agent: 'x', home: os.homedir() });
   assert.equal(w.t, 'hello');
   assert.equal(w.platform, 'windows');
-  assert.deepEqual(w.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(w.caps, ['resume', 'chrome-extra', 'live']);
   assert.equal(w.host, 'alice-pc');
   assert.ok(w.memTotalMb > 0 && w.cpus > 0);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'chrome-extra']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'sudo', 'chrome-extra', 'live']);
   assert.ok(!a.helloOf({ platform: 'linux' }).caps.includes('guard'), 'no Mac guard here');
   // With Cua Driver here: `cua` (Windows: still no general spawn).
-  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'cua']);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'chrome-extra', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'live', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'sudo', 'chrome-extra', 'live', 'cua']);
 });
 
 test('Windows starts one process for the server: Cua Driver\'s MCP server, by its full path, nothing else', () => {

@@ -1578,8 +1578,18 @@ export function register(router: Router) {
             // A Mac command: the click is the approval, so it must be the task's owner (or their own agent).
             if (cmd.where === 'mac') {
               if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their computer.' });
+              // The person's sudo password for this one run (web/Mac.tsx): from the person's own window only, never
+              // from an agent; it goes to the computer in the job message and nowhere else (macchannel.ts RunOpts).
+              let sudo: Buffer | undefined;
+              if (body.sudo !== undefined) {
+                if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person types a password for their computer.' });
+                if (typeof body.sudo !== 'string' || !body.sudo || body.sudo.length > 1024) return json(res, 400, { error: 'Type the password for sudo.' });
+                if (cmd.action) return json(res, 400, { error: 'This command takes no password.' });
+                sudo = Buffer.from(body.sudo, 'utf8');
+                body.sudo = '';
+              }
               try {
-                const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()));
+                const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()), sudo);
                 return json(res, 200, { mac: state });
               } catch (e) {
                 return json(res, 400, { error: (e as Error).message });

@@ -681,8 +681,10 @@ const rawApi = {
   whatsappInvite: (person: string) => call<{ code: string; until: number }>('POST', '/api/whatsapp/invite', { person }),
   whatsappNewChat: () => call<WhatsAppStatus>('POST', '/api/whatsapp/new'),
   rename: (id: string, title: string) => call('POST', `/api/tasks/${id}/rename`, { title }),
-  command: (id: string, cmd: Command, card?: { askId: string; index: number }) =>
-    call<{ terminalId?: string; mac?: 'running' | 'queued' }>('POST', `/api/tasks/${id}/command`, { ...cmd, ...card }),
+  /** `sudo`: the person's password for this one run of a card's command on their computer (Mac.tsx MacCmd); the
+   *  service passes it to sudo there and keeps it nowhere (server/macchannel.ts RunOpts). */
+  command: (id: string, cmd: Command, card?: { askId: string; index: number }, sudo?: string) =>
+    call<{ terminalId?: string; mac?: 'running' | 'queued' }>('POST', `/api/tasks/${id}/command`, { ...cmd, ...card, ...(sudo ? { sudo } : {}) }),
   mac: () => call<MacPage>('GET', '/api/mac'),
   /** Website logins (server/routes/sitelogins.ts): the Mac's key state and the open requests (never a token). */
   siteLogins: () => call<SiteLoginsPage>('GET', '/api/site-logins'),
