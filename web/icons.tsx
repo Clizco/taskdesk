@@ -339,6 +339,12 @@ export const I = {
       <path d="M7 7.5h.01M7 16.5h.01" />
     </Svg>
   ),
+  location: () => (
+    <Svg size={14}>
+      <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </Svg>
+  ),
   globe: () => (
     <Svg size={14}>
       <circle cx="12" cy="12" r="9" />

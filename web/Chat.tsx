@@ -1075,6 +1075,7 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   resume: I.play,
   rename: I.pencil,
   access: I.lock,
+  location: I.location,
   report: I.bug,
   priority: () => <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>,
 };

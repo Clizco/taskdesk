@@ -158,6 +158,7 @@ async function api(): Promise<Router> {
     import('./routes/reports.ts'),
     import('./routes/memory.ts'),
     import('./routes/care.ts'),
+    import('./routes/location.ts'),
     import('./routes/computerimport.ts'),
     import('./routes/joinhandover.ts'),
   ]);
@@ -773,6 +774,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...smsTools(taskId, n),
     ...chatTools(taskId, n),
     ...memoryTools(taskId, n),
+    ...locationTools(taskId, n),
     def(
       'widget',
       `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared.`,
@@ -821,6 +823,43 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
   const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
   if (h !== undefined) return new Date(y!, mo! - 1, d!, h, mi).getTime();
   return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : new Date(y!, mo! - 1, d!).getTime();
+}
+
+/** `location`: where the person is, from their phone app (location.ts, docs/location.md): read it while they share,
+ *  ask them to turn sharing on (a card; only their click turns it on), or turn it off. Not in incognito tasks. Each read
+ *  leaves an activity row without the position, so the person sees when an agent looked. A task other people read (a
+ *  Bot's team, followers) never gets the position. */
+function locationTools(taskId: string, n: string): ToolDef[] {
+  const task0 = getTask(taskId);
+  if (!task0 || task0.incognito) return [];
+  const person = isMultiplayer() ? (task0.owner ?? null) : null;
+  return [
+    def(
+      'location',
+      `Where ${n} is right now, from ${n}'s phone app: the place name, coordinates, accuracy and how old it is. Off by default; while it is off the answer says so. Use it when the place matters (what is near, travel times, when to leave, the local time zone). \`share\` changes the sharing: "off" (or "city" precision) applies at once; turning it on or making it more precise only puts a card up, and ${n} decides. Ask for it only when it clearly helps ${n} with what they asked, with a \`why\`.`,
+      {
+        share: z.enum(['off', 'open', 'background']).optional().describe('Change the sharing: off; open (while the phone app is open); background (also in the background, after bigger moves only)'),
+        precision: z.enum(['exact', 'city']).optional().describe('With share: exact, or city level (default for a new request)'),
+        why: z.string().max(300).optional().describe(`With share on: one sentence for ${n}'s card, why the location helps`),
+      },
+      async (a) => {
+        const { agentChange, getLocation, locationText, sharedWithOthers } = await import('./location.ts');
+        const task = getTask(taskId);
+        if (a.share !== undefined || a.precision !== undefined) {
+          const was = getLocation(person);
+          const r = agentChange(person, taskId, n, { mode: a.share, precision: a.precision ?? (was.mode === 'off' ? 'city' : undefined), why: a.why });
+          return text(r.text);
+        }
+        if (sharedWithOthers(task)) return text(`Other people read this task, so ${n}'s location stays out of it. Ask ${n} in a task of their own.`, true);
+        const s = getLocation(person);
+        if (s.mode !== 'off' && s.fix) {
+          const last = getEvents(taskId).at(-1);
+          if (!(last?.kind === 'activity' && last.act === 'location' && last.text === 'Read your location')) addEvent(taskId, { kind: 'activity', act: 'location', text: 'Read your location' });
+        }
+        return text(locationText(s, n));
+      },
+    ),
+  ];
 }
 
 /** `memory_*`: the person's Taskdesk memory (memory.ts, docs/memory.md), the same store on every engine. Not in

@@ -1,0 +1,389 @@
+{
+ "modes": [
+  {
+   "value": "open",
+   "want": "open"
+  },
+  {
+   "value": "background",
+   "want": "background"
+  },
+  {
+   "value": "off",
+   "want": "off"
+  },
+  {
+   "value": "always",
+   "want": "off"
+  },
+  {
+   "value": null,
+   "want": "off"
+  }
+ ],
+ "precisions": [
+  {
+   "value": "exact",
+   "want": "exact"
+  },
+  {
+   "value": "city",
+   "want": "city"
+  },
+  {
+   "value": "street",
+   "want": "city"
+  },
+  {
+   "value": null,
+   "want": "city"
+  }
+ ],
+ "coarsen": [
+  {
+   "name": "exact keeps the place, rounds to 5 decimals",
+   "precision": "exact",
+   "fix": {
+    "lat": 48.1371234567,
+    "lon": 11.5753891234,
+    "accuracy": 12.4,
+    "place": "Marienplatz 1, Munich",
+    "city": "Munich, Germany",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 48.13712,
+    "lon": 11.57539,
+    "accuracy": 12,
+    "place": "Marienplatz 1, Munich",
+    "city": "Munich, Germany",
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "exact without a place falls back to the city",
+   "precision": "exact",
+   "fix": {
+    "lat": 52.52,
+    "lon": 13.405,
+    "accuracy": 0.2,
+    "city": "Berlin, Germany",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 52.52,
+    "lon": 13.405,
+    "accuracy": 1,
+    "place": "Berlin, Germany",
+    "city": "Berlin, Germany",
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "exact without any name",
+   "precision": "exact",
+   "fix": {
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "accuracy": 30,
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "accuracy": 30,
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "city drops the street and rounds to 0.1",
+   "precision": "city",
+   "fix": {
+    "lat": 48.1371234567,
+    "lon": 11.5753891234,
+    "accuracy": 12,
+    "place": "Marienplatz 1, Munich",
+    "city": "Munich, Germany",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 48.1,
+    "lon": 11.6,
+    "accuracy": 10000,
+    "place": "Munich, Germany",
+    "city": "Munich, Germany",
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "city keeps a worse accuracy",
+   "precision": "city",
+   "fix": {
+    "lat": 40.7128,
+    "lon": -74.006,
+    "accuracy": 25000,
+    "city": "New York, United States",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 40.7,
+    "lon": -74,
+    "accuracy": 25000,
+    "place": "New York, United States",
+    "city": "New York, United States",
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "city near zero never gives minus zero",
+   "precision": "city",
+   "fix": {
+    "lat": -0.04,
+    "lon": -0.01,
+    "accuracy": 50,
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 0,
+    "lon": 0,
+    "accuracy": 10000,
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "city without a city name",
+   "precision": "city",
+   "fix": {
+    "lat": 51.5074,
+    "lon": -0.1278,
+    "accuracy": 15,
+    "place": "Trafalgar Square",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 51.5,
+    "lon": -0.1,
+    "accuracy": 10000,
+    "at": 1800000000000
+   }
+  },
+  {
+   "name": "spaces in names are tidied",
+   "precision": "exact",
+   "fix": {
+    "lat": 1,
+    "lon": 2,
+    "accuracy": 5,
+    "place": "  Main   Street,\n Town ",
+    "city": " Town ",
+    "at": 1800000000000
+   },
+   "want": {
+    "lat": 1,
+    "lon": 2,
+    "accuracy": 5,
+    "place": "Main Street, Town",
+    "city": "Town",
+    "at": 1800000000000
+   }
+  }
+ ],
+ "shouldSend": [
+  {
+   "name": "off never sends",
+   "mode": "off",
+   "precision": "exact",
+   "background": false,
+   "last": null,
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "want": false
+  },
+  {
+   "name": "open: the first one",
+   "mode": "open",
+   "precision": "exact",
+   "background": false,
+   "last": null,
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "want": true
+  },
+  {
+   "name": "open: not in the background",
+   "mode": "open",
+   "precision": "exact",
+   "background": true,
+   "last": null,
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "want": false
+  },
+  {
+   "name": "background: in the background too",
+   "mode": "background",
+   "precision": "city",
+   "background": true,
+   "last": null,
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "want": true
+  },
+  {
+   "name": "exact: 50 m is not enough",
+   "mode": "open",
+   "precision": "exact",
+   "background": false,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48.00045,
+    "lon": 11,
+    "at": 1800000060000
+   },
+   "want": false
+  },
+  {
+   "name": "exact: 150 m is",
+   "mode": "open",
+   "precision": "exact",
+   "background": false,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48.00135,
+    "lon": 11,
+    "at": 1800000060000
+   },
+   "want": true
+  },
+  {
+   "name": "city: 1 km is not enough",
+   "mode": "background",
+   "precision": "city",
+   "background": true,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48.009,
+    "lon": 11,
+    "at": 1800000060000
+   },
+   "want": false
+  },
+  {
+   "name": "city: 3 km is",
+   "mode": "background",
+   "precision": "city",
+   "background": true,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48.027,
+    "lon": 11,
+    "at": 1800000060000
+   },
+   "want": true
+  },
+  {
+   "name": "same place after 15 min refreshes",
+   "mode": "open",
+   "precision": "city",
+   "background": false,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000900000
+   },
+   "want": true
+  },
+  {
+   "name": "same place after 14 min does not",
+   "mode": "open",
+   "precision": "city",
+   "background": false,
+   "last": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000000000
+   },
+   "next": {
+    "lat": 48,
+    "lon": 11,
+    "at": 1800000840000
+   },
+   "want": false
+  }
+ ],
+ "ageText": [
+  {
+   "ms": 0,
+   "want": "just now"
+  },
+  {
+   "ms": 59000,
+   "want": "just now"
+  },
+  {
+   "ms": 60000,
+   "want": "1 min ago"
+  },
+  {
+   "ms": 330000,
+   "want": "5 min ago"
+  },
+  {
+   "ms": 3540000,
+   "want": "59 min ago"
+  },
+  {
+   "ms": 3600000,
+   "want": "1 h ago"
+  },
+  {
+   "ms": 169200000,
+   "want": "47 h ago"
+  },
+  {
+   "ms": 172800000,
+   "want": "2 days ago"
+  },
+  {
+   "ms": 432000000,
+   "want": "5 days ago"
+  },
+  {
+   "ms": -5000,
+   "want": "just now"
+  }
+ ]
+}

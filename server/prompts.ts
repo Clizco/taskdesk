@@ -292,6 +292,12 @@ Index (${brief.total ? `${brief.shown} of ${brief.total} notes` : 'no notes yet'
 ${brief.text || '(empty)'}
 `;
 
+/** Only while the person shares their location (location.ts; runner.ts locationAppend): that the `location` tool has it. */
+export const locationNote = (n: string, how: string) => `
+# Location
+${n} shares their location from the phone app (${how}). The taskdesk tool \`location\` says where ${n} is now and how old that is. Read it when the place matters (what is near, travel times, when to leave, the local time zone), not on every turn, and keep it private to ${n}.
+`;
+
 /** Claude Code with its own memory pointed at Taskdesk's store (memory.ts): one line, its own memory rules stay. */
 export const claudeMemoryNote = (n: string) => `
 # Memory
