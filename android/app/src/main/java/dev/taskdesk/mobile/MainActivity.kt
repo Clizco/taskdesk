@@ -184,6 +184,8 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text(tr("Later")) } },
                     )
                 }
+                // Location sharing asks this phone first when the server's setting shares more than allowed here.
+                if (pairing != null) dev.taskdesk.mobile.ui.LocationAskDialog()
                 // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
                 val frame = dev.taskdesk.mobile.ui.isWideWindow() && pairing != null
                 val fullWidthDefault by Wide.fullWidth(this@MainActivity).collectAsState()

@@ -10,6 +10,8 @@ final class LocationRulesTests: XCTestCase {
         var coarsen: [Coarsen]
         var shouldSend: [Send]
         var ageText: [Age]
+        var withinAllowed: [Within]
+        struct Within: Decodable { var name: String; var allowed: LocationSetting?; var server: LocationSetting; var want: Bool }
         struct Value: Decodable { var value: String?; var want: String }
         struct Coarsen: Decodable { var name: String; var precision: String; var fix: LocationFix; var want: LocationFix }
         struct Point: Decodable { var lat: Double; var lon: Double; var at: Double }
@@ -54,5 +56,18 @@ final class LocationRulesTests: XCTestCase {
         let list = try cases().ageText
         XCTAssertGreaterThanOrEqual(list.count, 10)
         for c in list { XCTAssertEqual(LocationRules.ageText(c.ms), c.want, "\(c.ms)") }
+    }
+
+    func testWithinAllowed() throws {
+        let list = try cases().withinAllowed
+        XCTAssertGreaterThanOrEqual(list.count, 5)
+        for c in list {
+            XCTAssertEqual(LocationRules.withinAllowed(c.allowed, c.server), c.want, c.name)
+            // What the phone then runs (LocationShare.clamp) never shares more than allowed, and equals the server's
+            // setting when that is within it.
+            let ran = LocationShare.clamp(c.allowed, c.server)
+            XCTAssertTrue(LocationRules.withinAllowed(c.allowed, ran), c.name)
+            if c.want, LocationRules.shareMode(c.server.mode) != "off" { XCTAssertEqual(ran, c.server, c.name) }
+        }
     }
 }

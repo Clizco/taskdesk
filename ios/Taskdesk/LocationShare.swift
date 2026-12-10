@@ -5,7 +5,8 @@ import UIKit
 // Location sharing (docs/location.md, GitHub issue #880): the phone sends where the person is to their own agents,
 // only while they turned it on (Settings › Behavior). Off by default. The server is the source of truth: an agent's
 // card the person clicks can turn it on too, so the app reads GET /api/location each time it comes to the front and
-// starts or stops the location updates to match. The pure rules are `LocationRules`, the same as web/location.ts and
+// starts or stops the location updates to match, but never beyond what the person allowed on this phone (`allowed`,
+// kept on the device): more than that first asks here ("Your Taskdesk asks to share your location"). The pure rules are `LocationRules`, the same as web/location.ts and
 // Android's LocationRules.kt; all three run web/location.cases.json (LocationRulesTests). Never log a coordinate.
 
 /// One position, as the phone sends it and the server keeps it. `at` in ms.
@@ -24,6 +25,12 @@ struct LocationState: Decodable, Equatable {
     var precision: String
     var since: Double?
     var fix: LocationFix?
+}
+
+/// A mode and a precision: the server's setting, or what the person allowed on this phone.
+struct LocationSetting: Codable, Equatable {
+    var mode: String
+    var precision: String
 }
 
 /// The shared rules (web/location.ts): change them together.
@@ -93,6 +100,22 @@ enum LocationRules {
         return distance(last.lat, last.lon, next.lat, next.lon) >= (precision == "exact" ? moveExact : moveCity)
     }
 
+    private static let rank = ["off": 0, "open": 1, "background": 2]
+
+    /// Whether `next` shares no more than `was`: off, or not more often and not more precisely.
+    static func sharesLess(_ was: LocationSetting, _ next: LocationSetting) -> Bool {
+        let nextMode = shareMode(next.mode), wasMode = shareMode(was.mode)
+        if nextMode == "off" { return true }
+        if wasMode == "off" { return false }
+        return rank[nextMode, default: 0] <= rank[wasMode, default: 0] && (precision(next.precision) == "city" || precision(was.precision) == "exact")
+    }
+
+    /// The phone's own check: the server's setting takes effect on this phone only within what the person allowed on
+    /// this phone (nil: never allowed). Anything more first asks on the phone.
+    static func withinAllowed(_ allowed: LocationSetting?, _ server: LocationSetting) -> Bool {
+        sharesLess(allowed ?? LocationSetting(mode: "off", precision: "city"), server)
+    }
+
     /// A position's age in words, as the server words it for the agents: "just now", "5 min ago", "3 h ago", "2 days ago".
     static func ageText(_ ms: Double) -> String {
         let p = ageParts(ms)
@@ -139,6 +162,10 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
     static let modeKey = "taskdesk-location-mode"
     static let precisionKey = "taskdesk-location-precision"
     private static let askedAlwaysKey = "taskdesk-location-asked-always"
+    /// What the person allowed on this phone (a pick in Settings › Behavior, or Allow on the question); absent: never.
+    static let allowedKey = "dev.taskdesk.location.allowed"
+    /// The server's setting the question was shown for, so it shows once per change, not on every start.
+    private static let askedKey = "dev.taskdesk.location.asked"
 
     @Published private(set) var mode: String
     @Published private(set) var precision: String
@@ -147,6 +174,11 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var supported = false
     @Published private(set) var permission: CLAuthorizationStatus = .notDetermined
     @Published private(set) var error: String?
+    /// The server's setting while it shares more than `allowed`: nothing beyond `allowed` goes out until the person
+    /// answers (Allow, or Not now, which turns it off on the server).
+    @Published private(set) var pending: LocationSetting?
+    /// The question shown now (an alert at the app's root, `LocationAskAlert`).
+    @Published var ask: LocationSetting?
 
     private let manager = CLLocationManager()
     private let geocoder = CLGeocoder()
@@ -154,16 +186,47 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
     private var updating = false
     private var monitoring = false
     private var sending = false
-    /// The last position sent (as measured, before coarsening), memory only.
+    /// The last position sent, memory only: at city level only the rounded one, never the exact position.
     private var last: LocationRules.Point?
 
     override init() {
         let d = UserDefaults.standard
-        mode = LocationRules.shareMode(d.string(forKey: LocationShare.modeKey))
-        precision = LocationRules.precision(d.string(forKey: LocationShare.precisionKey))
+        let kept = LocationSetting(mode: LocationRules.shareMode(d.string(forKey: LocationShare.modeKey)), precision: LocationRules.precision(d.string(forKey: LocationShare.precisionKey)))
+        // Never more than allowed on this phone, also for a start in the background.
+        let start = LocationShare.clamp(LocationShare.allowed, kept)
+        mode = start.mode
+        precision = start.precision
         super.init()
         manager.delegate = self
         permission = manager.authorizationStatus
+    }
+
+    /// What the person allowed on this phone, nil: never.
+    static var allowed: LocationSetting? {
+        get { UserDefaults.standard.data(forKey: allowedKey).flatMap { try? JSONDecoder().decode(LocationSetting.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: allowedKey) }
+            else { UserDefaults.standard.removeObject(forKey: allowedKey) }
+        }
+    }
+
+    private static var asked: LocationSetting? {
+        get { UserDefaults.standard.data(forKey: askedKey).flatMap { try? JSONDecoder().decode(LocationSetting.self, from: $0) } }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: askedKey) }
+            else { UserDefaults.standard.removeObject(forKey: askedKey) }
+        }
+    }
+
+    /// The most of `server` that stays within `allowed`: not more often, not more precisely.
+    nonisolated static func clamp(_ allowed: LocationSetting?, _ server: LocationSetting) -> LocationSetting {
+        let serverPrecision = LocationRules.precision(server.precision)
+        guard let allowed, LocationRules.shareMode(allowed.mode) != "off", LocationRules.shareMode(server.mode) != "off" else {
+            return LocationSetting(mode: "off", precision: serverPrecision)
+        }
+        let both = LocationRules.shareMode(server.mode) == "background" && LocationRules.shareMode(allowed.mode) == "background"
+        let exact = serverPrecision == "exact" && LocationRules.precision(allowed.precision) == "exact"
+        return LocationSetting(mode: both ? "background" : "open", precision: exact ? "exact" : "city")
     }
 
     var on: Bool { mode != "off" }
@@ -215,15 +278,18 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     /// The person's pick in Settings › Behavior. Instant: the picker moves at once; a failed call moves it back.
+    /// The pick is what the person allows on this phone (`allowed`); the server gets all of it (mode and precision),
+    /// so a larger setting the server had is replaced by it.
     func set(mode next: String? = nil, precision nextPrecision: String? = nil) async {
         guard let api = api(direct: false) else { return }
-        let before = (mode, precision)
+        let before = LocationSetting(mode: mode, precision: precision), allowedBefore = LocationShare.allowed
         error = nil
-        if next == "off" { last = nil }
-        follow(mode: next ?? mode, precision: nextPrecision ?? precision)
-        var body: [String: Any] = [:]
-        if let next { body["mode"] = next }
-        if let nextPrecision { body["precision"] = nextPrecision }
+        let choice = LocationSetting(mode: LocationRules.shareMode(next ?? mode), precision: LocationRules.precision(nextPrecision ?? precision))
+        LocationShare.allowed = choice
+        if choice.mode == "off" { last = nil }
+        follow(mode: choice.mode, precision: choice.precision)
+        var body: [String: Any] = ["mode": choice.mode]
+        if choice.mode != "off" { body["precision"] = choice.precision }
         do {
             let s = try JSONDecoder().decode(LocationState.self, from: await api.send("/api/location/settings", method: "POST", body: body, timeout: 15))
             state = s
@@ -231,15 +297,62 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
             // A new precision: the next position goes out at once with it.
             if nextPrecision != nil { last = nil }
         } catch {
-            follow(mode: before.0, precision: before.1)
+            LocationShare.allowed = allowedBefore
+            take(before)
             self.error = error.localizedDescription
         }
     }
 
-    /// Takes the server's mode and precision, keeps them for a start in the background, and starts or stops updates.
+    /// Allow on the question: the server's setting becomes what this phone allows, and sharing starts (iOS asks for
+    /// its permission now, the app is in front).
+    func allow() {
+        guard let s = pending ?? ask else { return }
+        ask = nil
+        LocationShare.allowed = s
+        follow(mode: s.mode, precision: s.precision)
+    }
+
+    /// Not now on the question: nothing beyond `allowed` is shared, and the server turns sharing off, so the agents know.
+    func notNow() async {
+        ask = nil
+        guard let api = api(direct: false) else { return }
+        error = nil
+        do {
+            let s = try JSONDecoder().decode(LocationState.self, from: await api.send("/api/location/settings", method: "POST", body: ["mode": "off"], timeout: 15))
+            state = s
+            follow(mode: s.mode, precision: s.precision)
+        } catch {
+            // Offline: still nothing beyond `allowed` goes out, and the question is not asked again for this setting.
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Takes the server's mode and precision. Within what this phone allows, it applies; beyond it, only the part within
+    /// `allowed` applies and the person is asked once per new setting (in front only, where the alert can show).
     private func follow(mode m: String, precision p: String) {
-        let m = LocationRules.shareMode(m), p = LocationRules.precision(p)
-        if m == "off" { last = nil }
+        let server = LocationSetting(mode: LocationRules.shareMode(m), precision: LocationRules.precision(p))
+        let allowed = LocationShare.allowed
+        if LocationRules.withinAllowed(allowed, server) {
+            pending = nil
+            ask = nil
+            LocationShare.asked = nil
+            take(server)
+            return
+        }
+        pending = server
+        take(LocationShare.clamp(allowed, server))
+        if let a = ask, a != server { ask = nil }
+        if foreground, LocationShare.asked != server {
+            LocationShare.asked = server
+            ask = server
+        }
+    }
+
+    /// Runs this phone's own mode and precision: keeps them for a start in the background, starts or stops updates.
+    private func take(_ s: LocationSetting) {
+        let m = LocationRules.shareMode(s.mode), p = LocationRules.precision(s.precision)
+        // Off, or another precision: the last position goes (an exact one never stays kept at city level).
+        if m == "off" || p != precision { last = nil }
         if m != mode { mode = m }
         if p != precision { precision = p }
         UserDefaults.standard.set(m, forKey: LocationShare.modeKey)
@@ -279,8 +392,13 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
         }
     }
 
-    /// One measured position: sent when the rules say so, coarsened to the precision, with the place's name.
-    private func consider(lat: Double, lon: Double, accuracy: Double, at: Double) async {
+    /// One measured position: sent when the rules say so, coarsened to the precision, with the place's name. At city
+    /// level only the rounded position is used from here on: for the rules (a move to another grid cell), for the
+    /// reverse lookup (Apple's geocoder never gets the exact position) and as the last position kept.
+    private func consider(lat exactLat: Double, lon exactLon: Double, accuracy: Double, at: Double) async {
+        let exact = precision == "exact"
+        let lat = exact ? exactLat : LocationRules.round(exactLat, 1 / LocationRules.cityGrid)
+        let lon = exact ? exactLon : LocationRules.round(exactLon, 1 / LocationRules.cityGrid)
         let next = LocationRules.Point(lat: lat, lon: lon, at: at)
         guard !sending, LocationRules.shouldSend(mode: mode, precision: precision, background: !foreground, last: last, next: next) else { return }
         guard let api = api(direct: true) else {
@@ -291,13 +409,14 @@ final class LocationShare: NSObject, ObservableObject, CLLocationManagerDelegate
         let time = BackgroundTime()
         defer { sending = false; time.end() }
         let names = await placeNames(lat: lat, lon: lon)
-        let fix = LocationRules.coarsen(LocationFix(lat: lat, lon: lon, accuracy: accuracy, place: precision == "exact" ? names.place : nil, city: names.city, at: at), precision)
+        let fix = LocationRules.coarsen(LocationFix(lat: lat, lon: lon, accuracy: accuracy, place: exact && precision == "exact" ? names.place : nil, city: names.city, at: at), precision)
         var body: [String: Any] = ["lat": fix.lat, "lon": fix.lon, "accuracy": fix.accuracy, "at": fix.at]
         if let p = fix.place { body["place"] = p }
         if let c = fix.city { body["city"] = c }
         do {
             let data = try await api.send("/api/location", method: "POST", body: body, timeout: 15)
-            last = next
+            // Kept only while the precision is still the one it was measured for (an exact one never stays at city level).
+            if (precision == "exact") == exact { last = next }
             let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             if r?["kept"] as? Bool != false, var s = state { s.fix = fix; state = s }
             if let m = r?["mode"] as? String { follow(mode: m, precision: r?["precision"] as? String ?? precision) }
@@ -385,6 +504,15 @@ struct LocationSection: View {
                             Button(tr("Open iOS Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                         }
                     }
+                    // The question was answered elsewhere or dismissed: the same choice stays here, without asking again.
+                    if let p = location.pending, location.ask == nil {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("Your Taskdesk asks to share your location"))
+                            Text(LocationAskAlert.how(p)).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Button(tr("Allow")) { location.allow() }
+                        Button(tr("Not now")) { Task { await location.notNow() } }
+                    }
                 } header: { Text(tr("Location")) } footer: {
                     Text(footer)
                 }
@@ -404,5 +532,30 @@ struct LocationSection: View {
         }
         lines.append(tr("Only the latest position is kept, only your own agents read it."))
         return lines.joined(separator: "\n")
+    }
+}
+
+/// The question when the server's setting shares more than the person allowed on this phone (an agent's card clicked
+/// on another device, a change on the server alone): Allow takes it as this phone's own, Not now turns it off on the
+/// server. Shown once per new setting (`LocationShare.follow`); Settings › Behavior keeps it until answered.
+struct LocationAskAlert: ViewModifier {
+    @ObservedObject private var location = LocationShare.shared
+
+    func body(content: Content) -> some View {
+        content.alert(tr("Your Taskdesk asks to share your location"), isPresented: Binding(get: { location.ask != nil }, set: { if !$0 { location.ask = nil } }), presenting: location.ask) { _ in
+            Button(tr("Allow")) { location.allow() }
+            Button(tr("Not now"), role: .cancel) { Task { await location.notNow() } }
+        } message: { s in
+            Text(LocationAskAlert.how(s))
+        }
+    }
+
+    /// How the setting shares, in words: "While the app is open, city level".
+    static func how(_ s: LocationSetting) -> String {
+        let exact = LocationRules.precision(s.precision) == "exact"
+        if LocationRules.shareMode(s.mode) == "background" {
+            return exact ? tr("Also in the background, exact") : tr("Also in the background, city level")
+        }
+        return exact ? tr("While the app is open, exact") : tr("While the app is open, city level")
     }
 }

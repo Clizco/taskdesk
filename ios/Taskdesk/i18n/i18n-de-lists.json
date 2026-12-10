@@ -361,5 +361,10 @@
  "Nothing shared yet": "Noch nichts geteilt",
  "Only the latest position is kept, only your own agents read it.": "Nur der letzte Standort wird gespeichert, nur deine eigenen Agenten lesen ihn.",
  "just now": "gerade eben",
- "{n} min ago": "vor {n} Min."
+ "{n} min ago": "vor {n} Min.",
+ "Your Taskdesk asks to share your location": "Dein Taskdesk möchte deinen Standort teilen",
+ "While the app is open, city level": "Während die App offen ist, auf Stadtebene",
+ "While the app is open, exact": "Während die App offen ist, genau",
+ "Also in the background, city level": "Auch im Hintergrund, auf Stadtebene",
+ "Also in the background, exact": "Auch im Hintergrund, genau"
 }

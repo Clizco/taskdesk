@@ -82,4 +82,16 @@ class LocationRulesTest {
             assertEquals(o.toString(), str(o, "want"), LocationRules.ageText(o["ms"]!!.jsonPrimitive.long))
         }
     }
+
+    @Test
+    fun withinAllowed() {
+        val list = cases["withinAllowed"]!!.jsonArray
+        assertTrue(list.size >= 5)
+        fun share(o: JsonObject) = LocationRules.Share(str(o, "mode")!!, str(o, "precision")!!)
+        for (c in list) {
+            val o = c.jsonObject
+            val allowed = o["allowed"]?.takeIf { it !is JsonNull }?.jsonObject?.let(::share)
+            assertEquals(str(o, "name"), o["want"]!!.jsonPrimitive.boolean, LocationRules.withinAllowed(allowed, share(o["server"]!!.jsonObject)))
+        }
+    }
 }

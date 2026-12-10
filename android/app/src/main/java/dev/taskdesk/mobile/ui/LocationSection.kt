@@ -12,11 +12,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -69,20 +72,7 @@ internal fun LocationSection(offline: Boolean) {
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
-    // Android 10 and later ask for "Allow all the time" on its own, after the foreground permission (Android 11 and
-    // later open the system settings for it).
-    val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { reread() }
-    val askForeground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        reread()
-        if (allowed && LocationShare.state.value?.mode == "background" && !inBackground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        }
-    }
-    fun ask(mode: String, precision: String) {
-        if (mode == "off") return
-        if (!allowed || (precision == "exact" && !precise)) askForeground.launch(LocationShare.permissionsFor(precision))
-        else if (mode == "background" && !inBackground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-    }
+    val ask = rememberLocationPermissions { reread() }
     fun change(mode: String? = null, precision: String? = null) {
         if (offline) return
         scope.launch {
@@ -125,6 +115,63 @@ internal fun LocationSection(offline: Boolean) {
         error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         SetFoot(tr("Your own agents learn where you are, for example to plan a route or find a place nearby. While the app is open: this phone sends its position while Taskdesk is open. Also in the background: also when it is closed, after larger moves only. City level rounds to about 10 km. Only the latest position is kept, only your own agents read it."))
     }
+}
+
+/**
+ * Asks Android for what a mode and precision need: the location (the precise one for exact), then on Android 10 and
+ * later "Allow all the time" for the background on its own (Android 11 and later open the system settings for it).
+ * `done` runs after each answer.
+ */
+@Composable
+internal fun rememberLocationPermissions(done: () -> Unit): (String, String) -> Unit {
+    val ctx = LocalContext.current
+    var wanted by remember { mutableStateOf("off") }
+    val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { done() }
+    val askForeground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        done()
+        if (LocationShare.allowed(ctx) && wanted == "background" && !LocationShare.allowedInBackground(ctx) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+    return { mode, precision ->
+        wanted = mode
+        if (mode != "off") {
+            if (!LocationShare.allowed(ctx) || (precision == "exact" && !precise(ctx))) askForeground.launch(LocationShare.permissionsFor(precision))
+            else if (mode == "background" && !LocationShare.allowedInBackground(ctx) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+}
+
+/**
+ * The phone's own OK (LocationShare.ask): the server's setting shares more than the person allowed on this phone (a
+ * card clicked elsewhere, a change made on the server alone). Nothing is sent until Allow; Not now turns sharing off.
+ * Shown over everything by MainActivity.
+ */
+@Composable
+internal fun LocationAskDialog() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val asking by LocationShare.ask.collectAsState()
+    val permissions = rememberLocationPermissions { LocationShare.permissionsChanged(ctx) }
+    val s = asking ?: return
+    LaunchedEffect(s) { LocationShare.asked(ctx, s) }
+    val how = when {
+        s.mode == "background" && s.precision == "exact" -> tr("Also in the background, exact")
+        s.mode == "background" -> tr("Also in the background, city level")
+        s.precision == "exact" -> tr("While the app is open, exact")
+        else -> tr("While the app is open, city level")
+    }
+    AlertDialog(
+        onDismissRequest = { LocationShare.ask.value = null },
+        title = { Text(tr("Your Taskdesk asks to share your location")) },
+        text = { Text(how) },
+        confirmButton = {
+            TextButton(onClick = { LocationShare.allowAsked(ctx, s); permissions(s.mode, s.precision) }) { Text(tr("Allow")) }
+        },
+        dismissButton = {
+            TextButton(onClick = { scope.launch { LocationShare.declineAsked(ctx) } }) { Text(tr("Not now")) }
+        },
+    )
 }
 
 private fun precise(ctx: Context) = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

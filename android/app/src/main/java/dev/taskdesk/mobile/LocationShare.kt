@@ -38,6 +38,8 @@ import kotlin.coroutines.resume
  * comes to the front (TaskdeskApp) and when the Behavior page shows, and starts or stops the updates to match:
  * "open" while the app is in front, "background" also with low-power updates to [LocationReceiver] while it is closed.
  * What goes out and when follows LocationRules (web/location.ts). Coordinates are never logged.
+ * The server's setting never makes this phone share more than the person allowed on this phone (`allowed`, set by a
+ * choice in the app's own settings or the Allow of [ask]): anything more shares nothing until the person says Allow.
  */
 object LocationShare {
     /** The server's state; null: not loaded, or the server has no location sharing (then the Behavior page hides it). */
@@ -83,11 +85,57 @@ object LocationShare {
         }
     }
 
-    /** The person's choice in Settings › Behavior: on the server first, then followed here. */
+    /** The person's choice in Settings › Behavior: on the server first, then followed here. A choice made on this
+     *  phone is what the person allowed on it (`allowed`). */
     suspend fun change(ctx: Context, mode: String? = null, precision: String? = null): LocationState {
-        val pairing = Pairing.load(ctx) ?: throw ApiException(0, tr("Not connected"))
+        val app = ctx.applicationContext
+        val pairing = Pairing.load(app) ?: throw ApiException(0, tr("Not connected"))
         val body = buildMap<String, Any?> { mode?.let { put("mode", it) }; precision?.let { put("precision", it) } }
-        return Api(pairing).setLocation(body).also { follow(ctx.applicationContext, it) }
+        return Api(pairing).setLocation(body).also {
+            setAllowed(app, LocationRules.Share(LocationRules.shareModeOf(it.mode), LocationRules.precisionOf(it.precision)))
+            follow(app, it)
+        }
+    }
+
+    /**
+     * A server setting that shares more than the person allowed on this phone (a card clicked elsewhere, a change made
+     * on the server alone): this phone does not send and asks first (MainActivity shows [ask] as a dialog). Null: nothing
+     * to ask. Asked at most once per server setting ("askedAbout").
+     */
+    val ask = MutableStateFlow<LocationRules.Share?>(null)
+
+    /** What the person allowed on this phone; null: never allowed. */
+    fun allowedHere(ctx: Context): LocationRules.Share? {
+        val p = prefs(ctx)
+        val mode = p.getString("allowedMode", null) ?: return null
+        return LocationRules.Share(LocationRules.shareModeOf(mode), LocationRules.precisionOf(p.getString("allowedPrecision", null)))
+    }
+
+    private fun setAllowed(ctx: Context, s: LocationRules.Share) {
+        prefs(ctx).edit().putString("allowedMode", s.mode).putString("allowedPrecision", s.precision).apply()
+    }
+
+    private fun key(s: LocationRules.Share) = "${s.mode}/${s.precision}"
+
+    /** The dialog showed for this setting: not asked again until the server's setting changes. */
+    fun asked(ctx: Context, s: LocationRules.Share) {
+        prefs(ctx.applicationContext).edit().putString("askedAbout", key(s)).apply()
+    }
+
+    /** Allow: the server's setting becomes what this phone allows, and sharing starts (the caller asks Android's permission). */
+    fun allowAsked(ctx: Context, s: LocationRules.Share) {
+        val app = ctx.applicationContext
+        setAllowed(app, s)
+        ask.value = null
+        follow(app, state.value)
+    }
+
+    /** Not now: sharing goes off on the server too, nothing is sent. */
+    suspend fun declineAsked(ctx: Context) {
+        val app = ctx.applicationContext
+        ask.value = null
+        val pairing = Pairing.load(app) ?: return
+        runCatching { Api(pairing).setLocation(mapOf("mode" to "off")) }.getOrNull()?.let { follow(app, it) }
     }
 
     /** Whether Android lets the app read the location at all (approximate is enough for city level). */
@@ -109,12 +157,30 @@ object LocationShare {
 
     private fun follow(ctx: Context, s: LocationState?) {
         state.value = s
-        val mode = LocationRules.shareModeOf(s?.mode)
-        val precision = LocationRules.precisionOf(s?.precision)
+        val server = LocationRules.Share(LocationRules.shareModeOf(s?.mode), LocationRules.precisionOf(s?.precision))
+        apply(ctx, server, keepLast = s?.fix != null)
+    }
+
+    /**
+     * Follows the server's setting on this phone, but only within what the person allowed here
+     * (LocationRules.withinAllowed): anything more shares nothing and asks first. "mode"/"precision" in the
+     * preferences are what this phone really does; the background receiver reads them.
+     */
+    private fun apply(ctx: Context, server: LocationRules.Share, keepLast: Boolean) {
         val p = prefs(ctx)
-        val e = p.edit().putString("mode", mode).putString("precision", precision)
-        // The server keeps no position (off, or a new start): the next fix goes out at once.
-        if (s?.fix == null || mode == "off" || precision != p.getString("precision", null)) e.remove("lastLat").remove("lastLon").remove("lastAt")
+        val ok = LocationRules.withinAllowed(allowedHere(ctx), server)
+        val e = p.edit()
+        if (ok) {
+            e.remove("askedAbout")
+            ask.value = null
+        } else if (p.getString("askedAbout", null) != key(server)) {
+            ask.value = server
+        }
+        val mode = if (ok) server.mode else "off"
+        val precision = server.precision
+        e.putString("mode", mode).putString("precision", precision)
+        // The server keeps no position (off, or a new start), or another precision: the next fix goes out at once.
+        if (!keepLast || mode == "off" || precision != p.getString("precision", null)) e.remove("lastLat").remove("lastLon").remove("lastAt")
         e.apply()
         restart(ctx)
     }
@@ -175,16 +241,21 @@ object LocationShare {
         val precision = p.getString("precision", "city") ?: "city"
         val now = System.currentTimeMillis()
         // Never from the future (the server refuses it), and a fix without a time is from now.
+        // Only within what the person allowed on this phone (also in the background receiver, whatever the stored mode says).
+        if (!LocationRules.withinAllowed(allowedHere(ctx), LocationRules.Share(mode, precision))) return@withLock
         val at = loc.time.takeIf { it in 1..now } ?: now
-        val next = LocationRules.Point(loc.latitude, loc.longitude, at)
-        // The last position sent, as measured (not as rounded: a rounded one would look like a move every time).
+        // At city level only the rounded position is ever used here: for the move check, the stored last position
+        // and the reverse lookup. The exact one is never kept on disk nor looked up. Exact: as measured.
+        val rounded = LocationRules.coarsen(LocationRules.Fix(loc.latitude, loc.longitude, 0.0, at = at), precision)
+        val (lat, lon) = if (precision == "exact") loc.latitude to loc.longitude else rounded.lat to rounded.lon
+        val next = LocationRules.Point(lat, lon, at)
         val last = if (p.contains("lastAt")) LocationRules.Point(Double.fromBits(p.getLong("lastLat", 0L)), Double.fromBits(p.getLong("lastLon", 0L)), p.getLong("lastAt", 0L)) else null
         if (!LocationRules.shouldSend(mode, precision, background, last, next)) return@withLock
         val pairing = Pairing.load(ctx) ?: return@withLock
         if (pairing.isDemo) return@withLock
-        val (place, city) = names(ctx, loc.latitude, loc.longitude)
+        val (place, city) = names(ctx, lat, lon)
         val fix = LocationRules.coarsen(
-            LocationRules.Fix(loc.latitude, loc.longitude, if (loc.hasAccuracy()) loc.accuracy.toDouble() else 1000.0, if (precision == "exact") place else null, city, at),
+            LocationRules.Fix(lat, lon, if (loc.hasAccuracy()) loc.accuracy.toDouble() else 1000.0, if (precision == "exact") place else null, city, at),
             precision,
         )
         try {
@@ -197,10 +268,9 @@ object LocationShare {
                 mode = r.mode, precision = r.precision,
                 fix = LocationState.SharedFix(fix.lat, fix.lon, fix.accuracy, fix.place, fix.city, fix.at.toDouble()),
             )
-            if (LocationRules.shareModeOf(r.mode) != mode || LocationRules.precisionOf(r.precision) != precision) {
-                p.edit().putString("mode", LocationRules.shareModeOf(r.mode)).putString("precision", LocationRules.precisionOf(r.precision)).apply()
-                restart(ctx)
-            }
+            // The server's setting changed meanwhile: followed only within what this phone allows (else it asks).
+            val server = LocationRules.Share(LocationRules.shareModeOf(r.mode), LocationRules.precisionOf(r.precision))
+            if (server.mode != mode || server.precision != precision) apply(ctx, server, keepLast = true)
         } catch (e: ApiException) {
             // Turned off on the server (by the person elsewhere): stop sending. An older server: the same.
             if (e.code == 409 || e.code == 404) {

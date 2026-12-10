@@ -11,5 +11,12 @@
   "Taskdesk may not use your location. Allow it in the system settings.": "Taskdesk darf deinen Standort nicht verwenden. Erlaube es in den Systemeinstellungen.",
   "In the background it needs the location permission “Allow all the time”.": "Im Hintergrund braucht es die Standortberechtigung „Immer zulassen“.",
   "Open settings": "Einstellungen öffnen",
+  "Your Taskdesk asks to share your location": "Dein Taskdesk möchte deinen Standort teilen",
+  "While the app is open, city level": "Während die App offen ist, auf Stadtebene",
+  "While the app is open, exact": "Während die App offen ist, genau",
+  "Also in the background, city level": "Auch im Hintergrund, auf Stadtebene",
+  "Also in the background, exact": "Auch im Hintergrund, genau",
+  "Allow": "Erlauben",
+  "Not now": "Nicht jetzt",
   "Your own agents learn where you are, for example to plan a route or find a place nearby. While the app is open: this phone sends its position while Taskdesk is open. Also in the background: also when it is closed, after larger moves only. City level rounds to about 10 km. Only the latest position is kept, only your own agents read it.": "Deine eigenen Agenten erfahren, wo du bist, zum Beispiel um eine Route zu planen oder einen Ort in der Nähe zu finden. Während die App offen ist: Dieses Handy sendet seinen Standort, solange Taskdesk offen ist. Auch im Hintergrund: auch wenn sie geschlossen ist, nur nach größeren Ortswechseln. Auf Stadtebene wird auf etwa 10 km gerundet. Nur der letzte Standort wird gespeichert, nur deine eigenen Agenten lesen ihn."
 }

@@ -26,6 +26,8 @@ struct TaskdeskApp: App {
             Group {
                 if store.pairing == nil { PairView() } else { TaskListView() }
             }
+            // Location sharing beyond what this phone allows asks here first (LocationShare.swift).
+            .modifier(LocationAskAlert())
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)

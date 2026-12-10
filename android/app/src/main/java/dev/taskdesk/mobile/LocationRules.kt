@@ -88,6 +88,23 @@ object LocationRules {
         return "${h / 24} days ago"
     }
 
+    /** A sharing setting: mode ("off", "open", "background") and precision ("exact", "city"). */
+    data class Share(val mode: String, val precision: String)
+
+    private fun rank(mode: String) = when (mode) { "open" -> 1; "background" -> 2; else -> 0 }
+
+    /** Whether `next` shares no more than `was`: off, or not more often and not more precisely. */
+    fun sharesLess(was: Share, next: Share): Boolean {
+        if (next.mode == "off") return true
+        if (was.mode == "off") return false
+        return rank(next.mode) <= rank(was.mode) && (next.precision == "city" || was.precision == "exact")
+    }
+
+    /** The phone's own check: the server's setting only takes effect on this phone within what the person allowed on
+     *  this phone (`allowed`, kept on the device; null: never allowed). Anything more first asks on the phone
+     *  ("Your Taskdesk asks to share your location": Allow / Not now). A choice in the app's own settings sets `allowed`. */
+    fun withinAllowed(allowed: Share?, server: Share): Boolean = sharesLess(allowed ?: Share("off", "city"), server)
+
     /** The same age in the app's language, for the Behavior page. */
     fun ageWords(ms: Long): String {
         val m = max(0L, ms) / 60_000
