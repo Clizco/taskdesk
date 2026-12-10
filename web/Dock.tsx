@@ -276,14 +276,14 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   </span>
                   {k === 0 && recommendedTag && <span className="dock-rec">{tr("Recommended")}</span>}
                 </button>
-                {multi && <PickBox on={picks.picked.includes(k)} n={cmds + k + 1} keys={on} onToggle={() => picks.toggle(k)} />}
-                <ExplainBtn n={cmds + k + 1} keys={on} what="option" asked={explained.asked.includes(i)} onExplain={() => explained.explain(i)} />
+                {multi && <PickBox on={picks.picked.includes(k)} n={cmds + k + 1} keys={on} label={o.label} onToggle={() => picks.toggle(k)} />}
+                <ExplainBtn n={cmds + k + 1} keys={on} what="option" label={o.label} asked={explained.asked.includes(i)} onExplain={() => explained.explain(i)} />
               </div>
             ))}
             {multi && <PicksBar count={picks.picked.length} keys={on} onSend={picks.send} onClear={picks.clear} what="options" />}
           </div>
         )}
-        {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
+        {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, label: o.label, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
         <LinkChips links={ask.links} />
         {text && (
           <button type="button" className="dock-write" onClick={p.onWrite}>
@@ -531,8 +531,9 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
   );
 }
 
-/** The agent's suggested reminders: small bell chips ("🔔 Fri 9:35"). */
-function RemindChips({ task, items, onRemind }: { task: Task; items: { at: string; reply?: string; from: RemindFrom }[]; onRemind: (until: number | null, from?: RemindFrom) => void }) {
+/** The agent's suggested reminders: small bell chips ("🔔 Fri 9:35"). The chip shows only the time, so its accessible
+ *  name also says what the reminder is (the option's or step's label). */
+function RemindChips({ task, items, onRemind }: { task: Task; items: { at: string; label: string; reply?: string; from: RemindFrom }[]; onRemind: (until: number | null, from?: RemindFrom) => void }) {
   const tr = useT();
   return (
     <div className="dock-reminds">
@@ -546,6 +547,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
             disabled={until === null || !canDo(task, "remind")}
             onClick={() => until !== null && onRemind(until, r.from)}
             data-tip={tipFor(task, "remind", remindTip(r.at, r.reply))}
+            aria-label={tr("Remind me: {label}, {when}", { label: r.label, when: until === null ? tr("Passed") : whenAt(until) })}
           >
             <I.bell /> {until === null ? tr("Passed") : whenAt(until)}
           </button>
@@ -705,8 +707,8 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   </span>
                   {kindTag(steps[i].kind)}
                 </button>
-                {s.keys.length > 1 && <PickBox on={picks.picked.includes(k)} n={k + 1} keys onToggle={() => picks.toggle(k)} />}
-                <ExplainBtn n={k + 1} keys what="next step" asked={explained.asked.includes(i)} onExplain={() => explained.explain(i)} />
+                {s.keys.length > 1 && <PickBox on={picks.picked.includes(k)} n={k + 1} keys label={steps[i].label} onToggle={() => picks.toggle(k)} />}
+                <ExplainBtn n={k + 1} keys what="next step" label={steps[i].label} asked={explained.asked.includes(i)} onExplain={() => explained.explain(i)} />
               </div>
             ))}
             {s.keys.length > 1 && <PicksBar count={picks.picked.length} keys onSend={picks.send} onClear={picks.clear} what="next steps" />}
@@ -738,7 +740,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
           </button>
           {(() => {
             const chips = s.main === "remind" ? s.remind.slice(1) : s.remind;
-            return chips.length > 0 && <RemindChips task={task} items={chips.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />;
+            return chips.length > 0 && <RemindChips task={task} items={chips.map((i) => ({ at: steps[i].at ?? "", label: steps[i].label, reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />;
           })()}
           <LinkChips links={done.links} />
         </div>

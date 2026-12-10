@@ -134,7 +134,7 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .md th, .md td { border-bottom: 1px solid var(--line); padding: 6px 14px 6px 0; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; min-width: 72px; }
 .md th { font-weight: 600; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
 .md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line-soft); color: var(--ink-muted); }
-.msg-mode { display: block; font-size: var(--fs-2xs); color: var(--ink-faint); text-align: right; margin-top: 2px; }
+.msg-mode { display: block; font-size: var(--fs-2xs); color: var(--ink-muted); text-align: right; margin-top: 2px; }
 /* Voice messages (Voice.tsx): the recorder in the box and the voice bubble in the chat. */
 .composer textarea[hidden] { display: none; }
 .voice-bar { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 0 6px; }

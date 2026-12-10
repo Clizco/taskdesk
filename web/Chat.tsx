@@ -728,7 +728,9 @@ export function combineReplies(replies: string[]): string {
   return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
 }
 
-export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; keys: boolean; onToggle: () => void }) {
+/** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
+ *  from box to box and would otherwise hear the same sentence at each. */
+export function PickBox({ on, n, keys, label, onToggle }: { on: boolean; n: number; keys: boolean; label: string; onToggle: () => void }) {
   const tr = useT();
   return (
     <button
@@ -738,7 +740,7 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
       aria-checked={on}
       onClick={onToggle}
       data-tip={`${tr("Pick several, then send them together")}${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
-      aria-label={tr("Pick several, then send them together")}
+      aria-label={tr("Pick “{label}”", { label })}
     >
       <span className="todo-box">{on && <I.check />}</span>
     </button>
@@ -757,13 +759,14 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
   }, [keys, onExplain]);
 }
 
-export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
+/** `label` names the option or step in the button's accessible name, like the tick box next to it (PickBox). */
+export function ExplainBtn({ n, keys, what, label, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; label: string; asked: boolean; onExplain: () => void }) {
   const tr = useT();
   const tip = asked
     ? tr("Asked. The answer shows above this card")
     : `${what === "option" ? tr("Explain this option before you decide. Nothing is picked") : tr("Explain this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={what === "option" ? tr("Explain this option") : tr("Explain this next step")}>
+    <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={what === "option" ? tr("Explain the option “{label}”", { label }) : tr("Explain the next step “{label}”", { label })}>
       <I.question />
     </button>
   );
