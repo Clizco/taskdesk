@@ -441,7 +441,7 @@ if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $accoun
   # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
   [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
 fi
-if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
+if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
 fi
 
@@ -450,7 +450,7 @@ child=("$exe")
 child+=("$@")
 # Codex wants its folder to exist: the person's own process makes it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
+if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the

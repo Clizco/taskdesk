@@ -2540,7 +2540,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     if (run) run.unit = unit;
     // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
     const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
-    // Another Antigravity account (accountOf): the wrapper mounts its folder over ~/.gemini for this unit.
+    // Another Antigravity account (accountOf): the wrapper runs agy with the account's own HOME.
     const account = accountOf(getProvider(task.provider));
     const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) };
     if (run && engineRelayOn()) {
