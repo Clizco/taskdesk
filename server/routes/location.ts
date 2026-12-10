@@ -43,6 +43,7 @@ export function register(router: Router) {
         const task = getTask(taskId);
         if (!task) return json(res, 400, { error: 'No task to ask in.' });
         const r = agentChange(person, taskId, ownerName(task), body);
+        if (r.refused) return json(res, 403, { error: r.text });
         return json(res, r.applied ? 200 : 202, { ...(r.applied ? { ok: true } : { asked: true }), message: r.text, mode: r.state.mode, precision: r.state.precision });
       }
       const s = setSharing(person, body);

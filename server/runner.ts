@@ -22,7 +22,7 @@ import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemory
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
-import { getLocation, sharedWithOthers, sharingWords } from './location.ts';
+import { getLocation, privateToOwner, sharingWords } from './location.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
@@ -62,7 +62,7 @@ import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
 import { kitHome, kitText } from './kit.ts';
-import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
+import { CALLER, dropEngineServers, handleEngineMcp, reachesTaskdesk, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
@@ -1001,9 +1001,10 @@ function inboxAppend(task: Task): string {
   return inboxThreadNote(ownerName(task), t, d.sources.find((s) => s.id === t.source), d.rules);
 }
 
-/** The location line (prompts.ts locationNote) only while the owner shares, and never in a task other people read. */
+/** The location line (prompts.ts locationNote) only while the owner shares, and only in a task no other person can
+ *  read (location.ts privateToOwner). */
 export function locationAppend(task: Task): string {
-  if (task.incognito || sharedWithOthers(task)) return '';
+  if (!privateToOwner(task)) return '';
   const s = getLocation(isMultiplayer() ? (task.owner ?? null) : null);
   return s.mode === 'off' ? '' : locationNote(ownerName(task), sharingWords(s));
 }
@@ -2341,7 +2342,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       contextWindow: window,
       onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
       onTool: (id, display, input, result) => {
-        if (display.startsWith('mcp__taskdesk__')) return;
+        if (reachesTaskdesk(display, '', input)) return;
         const ev = {
           kind: 'tool' as const,
           name: display,
@@ -2451,8 +2452,8 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       });
       return;
     case 'mcp_tool_call': {
-      if (item.server === 'taskdesk') return;
       const input = (item.arguments && typeof item.arguments === 'object' ? item.arguments : {}) as Record<string, unknown>;
+      if (reachesTaskdesk(item.server, item.tool, input)) return;
       if (!done && known) return;
       upsert({
         kind: 'tool',
@@ -2941,7 +2942,7 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
         addEvent(taskId, { kind: 'assistant', text: block.text });
         outcome.lastText = block.text;
       } else if (block.type === 'tool_use') {
-        if (block.name.startsWith('mcp__taskdesk__')) continue;
+        if (reachesTaskdesk(block.name, '', block.input)) continue;
         const input = (block.input ?? {}) as Record<string, unknown>;
         const ev = addEvent(taskId, {
           kind: 'tool',

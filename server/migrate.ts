@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
 import { DATA_DIR, migrateTasks } from './store.ts';
+import { dropSingleUserLocation } from './location.ts';
 
 const STATE_FILE = () => path.join(DATA_DIR, 'migrations.json');
 type State = { multiplayer?: { backup: string; at: number } };
@@ -42,6 +43,8 @@ export async function runMigrations(): Promise<MigrationResult> {
   const result: MigrationResult = { multiplayer: false, admin: null, backup: null, owned: 0, settings: false };
   if (!isMultiplayer()) return result;
   result.multiplayer = true;
+  // A single-user location (location.ts) belongs to nobody on a shared server: it goes, never moved to anyone.
+  dropSingleUserLocation();
 
   // people.ts only returns valid people: the id is safe as a folder name.
   const admin = listPeople().find((x) => x.admin);

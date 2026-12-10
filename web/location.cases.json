@@ -385,5 +385,109 @@
    "ms": -5000,
    "want": "just now"
   }
+ ],
+ "withinAllowed": [
+  {
+   "name": "never allowed, server off",
+   "allowed": null,
+   "server": {
+    "mode": "off",
+    "precision": "city"
+   },
+   "want": true
+  },
+  {
+   "name": "never allowed, server on asks",
+   "allowed": null,
+   "server": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "want": false
+  },
+  {
+   "name": "allowed open city, same",
+   "allowed": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "server": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "want": true
+  },
+  {
+   "name": "allowed open city, background asks",
+   "allowed": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "server": {
+    "mode": "background",
+    "precision": "city"
+   },
+   "want": false
+  },
+  {
+   "name": "allowed open city, exact asks",
+   "allowed": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "server": {
+    "mode": "open",
+    "precision": "exact"
+   },
+   "want": false
+  },
+  {
+   "name": "allowed background exact, open city is within",
+   "allowed": {
+    "mode": "background",
+    "precision": "exact"
+   },
+   "server": {
+    "mode": "open",
+    "precision": "city"
+   },
+   "want": true
+  },
+  {
+   "name": "allowed background city, open exact asks",
+   "allowed": {
+    "mode": "background",
+    "precision": "city"
+   },
+   "server": {
+    "mode": "open",
+    "precision": "exact"
+   },
+   "want": false
+  },
+  {
+   "name": "allowed off, server on asks",
+   "allowed": {
+    "mode": "off",
+    "precision": "exact"
+   },
+   "server": {
+    "mode": "background",
+    "precision": "exact"
+   },
+   "want": false
+  },
+  {
+   "name": "anything allowed, server off is fine",
+   "allowed": {
+    "mode": "background",
+    "precision": "exact"
+   },
+   "server": {
+    "mode": "off",
+    "precision": "exact"
+   },
+   "want": true
+  }
  ]
 }

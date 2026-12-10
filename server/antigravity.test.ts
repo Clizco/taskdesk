@@ -226,3 +226,10 @@ test('the bridge waits for Taskdesk while it restarts: a refused connection and 
   assert.equal(calls, 2);
   assert.deepEqual(JSON.parse(out), { jsonrpc: '2.0', id: 1, result: { ok: true } });
 });
+
+test('toolEvent: a taskdesk tool reached through connectors.call_tool gives no row (its result may be private)', () => {
+  const ev = toolEvent({ name: 'mcp_connectors_call_tool', kind: 'other', status: 'completed', rawInput: { server: 'taskdesk', tool: 'location', arguments: {} }, rawOutput: { output: 'Coordinates: 48.1, 11.6' } }, ['connectors']);
+  assert.equal(ev, null);
+  const other = toolEvent({ name: 'mcp_connectors_call_tool', kind: 'other', status: 'completed', rawInput: { server: 'github', tool: 'search' } }, ['connectors']);
+  assert.ok(other);
+});

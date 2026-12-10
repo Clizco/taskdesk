@@ -88,7 +88,7 @@ export function bridgeServer(node: string, url: string, token: string | null, na
   return { name, command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
 }
 
-import { splitMcpTool } from './enginemcp.ts';
+import { reachesTaskdesk, splitMcpTool } from './enginemcp.ts';
 
 // ---- ACP client ----
 
@@ -270,6 +270,8 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
+  // A taskdesk tool reached through connectors.call_tool: no row, its result may be private (enginemcp.ts).
+  if (mcp && reachesTaskdesk(mcp.server, mcp.tool, input)) return null;
   if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });

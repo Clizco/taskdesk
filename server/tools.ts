@@ -55,6 +55,7 @@ import { openPrs, prRefs } from './prcheck.ts';
 const prRefused = new Map<string, Set<string>>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { notDoneWhilePrOpen } from './prompts.ts';
+import { agentChange, getLocation, locationText, privateToOwner } from './location.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
@@ -827,11 +828,12 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
 
 /** `location`: where the person is, from their phone app (location.ts, docs/location.md): read it while they share,
  *  ask them to turn sharing on (a card; only their click turns it on), or turn it off. Not in incognito tasks. Each read
- *  leaves an activity row without the position, so the person sees when an agent looked. A task other people read (a
- *  Bot's team, followers) never gets the position. */
+ *  leaves an activity row without the position, so the person sees when an agent looked. Only a task no other person
+ *  can read gets the tool at all (privateToOwner: on a shared server the owner's own assistant chat or Inbox
+ *  conversation), and a read checks it again (someone else may have written in it since). */
 export function locationTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
-  if (!task0 || task0.incognito) return [];
+  if (!task0 || !privateToOwner(task0)) return [];
   const person = isMultiplayer() ? (task0.owner ?? null) : null;
   return [
     def(
@@ -843,14 +845,13 @@ export function locationTools(taskId: string, n: string): ToolDef[] {
         why: z.string().max(300).optional().describe(`With share on: one sentence for ${n}'s card, why the location helps`),
       },
       async (a) => {
-        const { agentChange, getLocation, locationText, sharedWithOthers } = await import('./location.ts');
         const task = getTask(taskId);
         if (a.share !== undefined || a.precision !== undefined) {
           const was = getLocation(person);
           const r = agentChange(person, taskId, n, { mode: a.share, precision: a.precision ?? (was.mode === 'off' ? 'city' : undefined), why: a.why });
           return text(r.text);
         }
-        if (sharedWithOthers(task)) return text(`Other people read this task, so ${n}'s location stays out of it. Ask ${n} in a task of their own.`, true);
+        if (!privateToOwner(task)) return text(`Other people can read this task, so ${n}'s location stays out of it.`, true);
         const s = getLocation(person);
         if (s.mode !== 'off' && s.fix) {
           const last = getEvents(taskId).at(-1);

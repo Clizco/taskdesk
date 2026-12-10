@@ -1,6 +1,7 @@
-// Location sharing (location.ts, routes/location.ts, the `location` tool, the card): off by default, only the latest
-// position per person, dropped when turned off, never in task events; the phone listener allows the calls; an agent
-// shares less at once and asks with a card for more, and only the person's own click turns it on.
+// Location sharing on a shared server (location.ts, routes/location.ts, the `location` tool, the card): off by default,
+// only the latest position per person, dropped when turned off or too old, never in task events; the phone listener
+// allows the calls; only tasks no other person can read get the tool and the prompt line; an agent shares less at once
+// and asks with a card for more, and only the owner's own click turns it on. Single-user mode: locationsingle.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,22 +20,41 @@ process.env.TASKDESK_RETRO = 'off';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const person = (id: string) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: id === 'ann', git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann'), person('bob')] }));
+// A single-user location from before the move to several people: the migration drops it.
+fs.writeFileSync(path.join(data, 'location.json'), JSON.stringify({ mode: 'open', precision: 'exact', since: 1, fix: { lat: 1, lon: 2, accuracy: 5, at: Date.now() } }));
 
 const store = await import('./store.ts');
 const loc = await import('./location.ts');
 const { callApi, locationTools } = await import('./tools.ts');
 const { allowed } = await import('./mobile.ts');
 const { locationAppend } = await import('./runner.ts');
+const { routeReply } = await import('./channels.ts');
+const { runMigrations } = await import('./migrate.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 const agentOf = (t: { id: string }, p: string) => ({ person: p, actor: { kind: 'agent' as const, taskId: t.id, person: p } });
 const NOW = Date.now();
 const fix = { lat: 48.1371234, lon: 11.5753891, accuracy: 12, place: 'Marienplatz 1, Munich', city: 'Munich, Germany', at: NOW };
+const fileOf = (p: string) => loc.locationFile(p)!;
+/** Ann's assistant chat: a channel task only she can read. */
+const chat = (owner = 'ann') => {
+  const t = store.createTask({ prompt: 'Hi', cwd: dir, model: 'opus', owner } as never);
+  store.updateTask(t.id, { channel: 'whatsapp' } as never);
+  return store.getTask(t.id)!;
+};
 const read = async (taskId: string) => {
   const [tool] = locationTools(taskId, 'Ann');
   const r = await tool.handler({});
   return r.content[0].text;
 };
 const ask = (taskId: string) => store.getEvents(taskId).find((e) => e.kind === 'ask' && e.proposal?.kind === 'location' && !e.answered) as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }> | undefined;
+
+test('the move to several people drops the single-user file; a task without an owner has none', async () => {
+  await runMigrations();
+  assert.equal(fs.existsSync(path.join(data, 'location.json')), false);
+  assert.equal(loc.locationFile(null), null);
+  assert.equal(loc.getLocation(null).mode, 'off');
+  assert.throws(() => loc.setSharing(null, { mode: 'open' }));
+});
 
 test('the phone listener allows the state, the settings and the position, nothing else', () => {
   assert.equal(allowed('GET', ['api', 'location']), true);
@@ -49,10 +69,9 @@ test('off by default: no position kept, the phone gets 409, the tool says so and
   const g = await callApi(ctx('ann'), 'GET', '/api/location');
   assert.equal(g.status, 200);
   assert.deepEqual(g.body, { mode: 'off', precision: 'city', since: null, fix: null });
-  const r = await callApi(ctx('ann'), 'POST', '/api/location', fix);
-  assert.equal(r.status, 409);
-  assert.equal(fs.existsSync(loc.locationFile('ann')), false);
-  const t = store.createTask({ prompt: 'Where can I eat?', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  assert.equal((await callApi(ctx('ann'), 'POST', '/api/location', fix)).status, 409);
+  assert.equal(fs.existsSync(fileOf('ann')), false);
+  const t = chat();
   assert.match(await read(t.id), /does not share their location/);
   assert.equal(locationAppend(t), '', 'no prompt line while off');
 });
@@ -60,106 +79,142 @@ test('off by default: no position kept, the phone gets 409, the tool says so and
 test('the person turns it on; the phone sends; only the latest position at the precision is kept, per person', async () => {
   const on = await callApi(ctx('ann'), 'POST', '/api/location/settings', { mode: 'open', precision: 'exact' });
   assert.equal(on.status, 200, JSON.stringify(on.body));
-  assert.equal((on.body as { mode: string }).mode, 'open');
   assert.equal((await callApi(ctx('ann'), 'POST', '/api/location/settings', { mode: 'always' })).status, 400);
   assert.equal((await callApi(ctx('ann'), 'POST', '/api/location', { ...fix, lat: 200 })).status, 400);
-  const sent = await callApi(ctx('ann'), 'POST', '/api/location', fix);
-  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal((await callApi(ctx('ann'), 'POST', '/api/location', fix)).status, 200);
   const older = await callApi(ctx('ann'), 'POST', '/api/location', { ...fix, lat: 52.5, at: NOW - 60_000 });
   assert.equal((older.body as { kept: boolean }).kept, false, 'a late, older position does not replace the newer one');
   const s = (await callApi(ctx('ann'), 'GET', '/api/location')).body as { fix: { lat: number; place: string } };
   assert.equal(s.fix.lat, 48.13712);
   assert.equal(s.fix.place, 'Marienplatz 1, Munich');
-  // Kept in Ann's own folder, private to the service.
-  const file = loc.locationFile('ann');
-  assert.ok(file.includes(path.join('people', 'ann')));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  // Bob's is his own and still off.
+  assert.ok(fileOf('ann').includes(path.join('people', 'ann')));
+  assert.equal(fs.statSync(fileOf('ann')).mode & 0o777, 0o600);
   assert.equal(((await callApi(ctx('bob'), 'GET', '/api/location')).body as { mode: string }).mode, 'off');
-  // City level coarsens the kept position at once.
   await callApi(ctx('ann'), 'POST', '/api/location/settings', { precision: 'city' });
   const c = (await callApi(ctx('ann'), 'GET', '/api/location')).body as { fix: { lat: number; lon: number; place: string; accuracy: number } };
   assert.deepEqual([c.fix.lat, c.fix.lon, c.fix.place, c.fix.accuracy], [48.1, 11.6, 'Munich, Germany', 10000]);
 });
 
-test('the tool: the place, coordinates and age, one activity row without the position, and the prompt line', async () => {
-  const t = store.createTask({ prompt: 'How long to the station?', cwd: dir, model: 'opus', owner: 'ann' } as never);
+test('a position older than 7 days is dropped, from the disk too', () => {
+  const was = JSON.parse(fs.readFileSync(fileOf('ann'), 'utf8'));
+  fs.writeFileSync(fileOf('ann'), JSON.stringify({ ...was, fix: { ...was.fix, at: NOW - 8 * 86400_000 } }));
+  assert.equal(loc.getLocation('ann').fix, null);
+  assert.equal(JSON.parse(fs.readFileSync(fileOf('ann'), 'utf8')).fix, null);
+  assert.equal(loc.getLocation('ann').mode, 'open', 'still on');
+  fs.writeFileSync(fileOf('ann'), JSON.stringify(was));
+});
+
+test('only tasks no other person can read: the owner\'s channel tasks, nobody else writing or following', async () => {
+  const own = chat();
+  assert.equal(loc.privateToOwner(own), true);
+  // A normal task: everyone of the server can read and reply (authz.ts), so no tool and no prompt line.
+  const normal = store.createTask({ prompt: 'Trip plan', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  assert.equal(loc.privateToOwner(normal), false);
+  assert.deepEqual(locationTools(normal.id, 'Ann'), []);
+  assert.equal(locationAppend(normal), '');
+  // Bob wrote in it, another person's agent wrote in it, or someone follows it: not private any more.
+  const bobWrote = chat();
+  store.addEvent(bobWrote.id, { kind: 'user', text: 'Where is Ann?', by: 'person', mode: 'continue', person: 'bob' } as never);
+  assert.equal(loc.privateToOwner(bobWrote), false);
+  assert.deepEqual(locationTools(bobWrote.id, 'Ann'), [], 'no tool in a session built now');
+  const agentWrote = chat();
+  store.addEvent(agentWrote.id, { kind: 'user', text: 'Note', by: 'agent', mode: 'continue', fromTask: 'x', fromOwner: 'bob' } as never);
+  assert.equal(loc.privateToOwner(agentWrote), false);
+  const followed = chat();
+  store.updateTask(followed.id, { followers: ['bob'] } as never);
+  assert.equal(loc.privateToOwner(store.getTask(followed.id)), false);
+  // Ann's own message keeps it private.
+  store.addEvent(own.id, { kind: 'user', text: 'Hi', by: 'person', mode: 'continue', person: 'ann' } as never);
+  assert.equal(loc.privateToOwner(own), true);
+});
+
+test('the tool in the owner\'s chat: place, coordinates and age, one activity row without the position, the prompt line', async () => {
+  const t = chat();
   const text = await read(t.id);
   assert.match(text, /Place: Munich, Germany/);
   assert.match(text, /Coordinates: 48\.1, 11\.6/);
   assert.match(text, /accurate to about 10 km/);
   assert.match(text, /Measured: just now/);
   await read(t.id);
-  const rows = store.getEvents(t.id).filter((e) => e.kind === 'activity' && e.act === 'location');
-  assert.equal(rows.length, 1, 'two reads in a row: one row');
-  // The position is in no task event.
-  assert.ok(!JSON.stringify(store.getEvents(t.id)).includes('48.1'));
+  const [early] = locationTools(t.id, 'Ann');
+  assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && e.act === 'location').length, 1, 'two reads in a row: one row');
+  assert.ok(!JSON.stringify(store.getEvents(t.id)).includes('48.1'), 'the position is in no task event');
   assert.match(locationAppend(t), /# Location[\s\S]*`location`/);
-  // A Bot with a team, or a task others follow: no position, no prompt line.
-  const team = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' } as never);
-  store.updateTask(team.id, { followers: ['bob'] } as never);
-  assert.match(await read(team.id), /Other people read this task/);
-  assert.equal(locationAppend(store.getTask(team.id)!), '');
+  // The session's tool was built while only Ann was in the task; Bob writes later: the next read is refused.
+  store.addEvent(t.id, { kind: 'user', text: 'Where is she?', by: 'person', mode: 'continue', person: 'bob' } as never);
+  const late = await early.handler({});
+  assert.equal(late.isError, true);
+  assert.match(late.content[0].text, /Other people can read this task/);
+  assert.equal(locationAppend(store.getTask(t.id)!), '');
 });
 
-test('an agent: state only over the API, never sends a position; less sharing at once', async () => {
-  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' } as never);
-  const g = await callApi(agentOf(t, 'ann'), 'GET', '/api/location');
-  assert.equal(g.status, 200);
+test('an agent: state only over the API, never sends a position; less sharing at once, only from a private task', async () => {
+  const normal = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  const g = await callApi(agentOf(normal, 'ann'), 'GET', '/api/location');
   assert.equal((g.body as { fix?: unknown }).fix, undefined, 'the position only through the tool');
-  assert.equal((await callApi(agentOf(t, 'ann'), 'POST', '/api/location', fix)).status, 403);
-  // Bob cannot reach Ann's: his request reads his own.
-  assert.equal(((await callApi(ctx('bob'), 'GET', '/api/location')).body as { fix: unknown }).fix, null);
+  assert.equal((await callApi(agentOf(normal, 'ann'), 'POST', '/api/location', fix)).status, 403);
+  // A task others can read (a teammate may be writing): not even less.
+  assert.equal((await callApi(agentOf(normal, 'ann'), 'POST', '/api/location/settings', { mode: 'off' })).status, 403);
+  assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string }).mode, 'open');
+  const t = chat();
   const off = await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'off' });
   assert.equal(off.status, 200, JSON.stringify(off.body));
   const s = (await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string; fix: unknown };
   assert.deepEqual([s.mode, s.fix], ['off', null]);
-  assert.ok(!fs.readFileSync(loc.locationFile('ann'), 'utf8').includes('48.1'), 'turned off: the position is gone from disk');
+  assert.ok(!fs.readFileSync(fileOf('ann'), 'utf8').includes('48.1'), 'turned off: the position is gone from disk');
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.act === 'location' && e.text === 'Location sharing turned off'));
 });
 
-test('an agent asks to turn it on: a card; the agent cannot answer it; the person\'s click turns it on', async () => {
-  const t = store.createTask({ prompt: 'Remind me when I am at the office', cwd: dir, model: 'opus', owner: 'ann' } as never);
-  const r = await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'background', why: 'For reminders by place.' });
+test('the card: fixed order, least sharing first, city level by default, exact only as its own button', () => {
+  assert.deepEqual(loc.locationOptions({ mode: 'background', precision: 'city' }).map((o) => o.reply), ['location-open', 'location-background', 'location-no']);
+  assert.deepEqual(loc.locationOptions({ mode: 'background', precision: 'exact' }).map((o) => o.reply), ['location-open', 'location-background', 'location-background-exact', 'location-no']);
+  assert.deepEqual(loc.locationOptions({ mode: 'open', precision: 'exact' }).map((o) => o.reply), ['location-open', 'location-background', 'location-open-exact', 'location-no']);
+  assert.deepEqual(loc.locationChoice('location-open'), { mode: 'open', precision: 'city' });
+  assert.deepEqual(loc.locationChoice('location-background-exact'), { mode: 'background', precision: 'exact' });
+  assert.equal(loc.locationChoice('location-no'), null);
+  assert.equal(loc.locationChoice('1'), null);
+});
+
+test('an agent asks to turn it on: a card; not the agent, not via, not after someone else wrote; the owner\'s click', async () => {
+  const t = chat();
+  const r = await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'background', precision: 'exact', why: 'For reminders by place.' });
   assert.equal(r.status, 202, JSON.stringify(r.body));
   assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string }).mode, 'off', 'still off');
   const card = ask(t.id)!;
-  assert.ok(card);
-  assert.equal(card.options[0].reply, 'location-background', 'the asked mode first');
+  assert.equal(card.options[0].reply, 'location-open', 'least sharing first');
   assert.match(card.context ?? '', /For reminders by place\./);
-  // The tool asks the same way, and only once while the card is open.
+  // A number typed in a messenger never answers it (channels.ts leaves proposal cards to their buttons).
+  const routed = routeReply(store.getEvents(t.id), '2');
+  assert.equal(routed.body.askId, undefined);
+  assert.equal(routed.body.text, '2');
   const [tool] = locationTools(t.id, 'Ann');
   assert.match((await tool.handler({ share: 'open' })).content[0].text, /still open/);
-  // Not the agent, not another person.
   assert.equal((await callApi(agentOf(t, 'ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-background', askId: card.id })).status, 403);
   assert.equal((await callApi({ ...ctx('ann'), via: t.id }, 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-background', askId: card.id })).status, 403);
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-background', askId: card.id })).status, 403, 'Bob cannot even reach Ann\'s chat');
   assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string }).mode, 'off');
   const yes = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-background', askId: card.id });
   assert.equal(yes.status, 200, JSON.stringify(yes.body));
   const s = (await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string; precision: string; since: number };
-  assert.deepEqual([s.mode, s.precision], ['background', 'city']);
-  assert.ok(s.since > 0);
+  assert.deepEqual([s.mode, s.precision], ['background', 'city'], 'the city button gives city level although the agent asked exact');
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.act === 'location' && /on: also in the background, city level/.test(e.text)));
-  // More precision from an agent is a card again; less is at once.
-  const more = await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { precision: 'exact' });
-  assert.equal(more.status, 202);
-  const card2 = ask(t.id)!;
-  const no = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-no', askId: card2.id });
-  assert.equal(no.status, 200);
-  assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { precision: string }).precision, 'city', 'Not now keeps it');
-  const less = await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'open' });
-  assert.equal(less.status, 200);
+  // More precision is a card again; Not now keeps it; less is at once.
+  assert.equal((await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { precision: 'exact' })).status, 202);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-no', askId: ask(t.id)!.id })).status, 200);
+  assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { precision: string }).precision, 'city');
+  assert.equal((await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'open' })).status, 200);
   assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string }).mode, 'open');
 });
 
-test('sharesLess: off and city level are less; on, background and exact are more', () => {
-  const was = { mode: 'open', precision: 'city' } as const;
-  assert.equal(loc.sharesLess(was, { mode: 'off', precision: 'exact' }), true);
-  assert.equal(loc.sharesLess(was, { mode: 'open', precision: 'city' }), true);
-  assert.equal(loc.sharesLess(was, { mode: 'background', precision: 'city' }), false);
-  assert.equal(loc.sharesLess(was, { mode: 'open', precision: 'exact' }), false);
-  assert.equal(loc.sharesLess({ mode: 'off', precision: 'city' }, { mode: 'open', precision: 'city' }), false);
-  assert.equal(loc.sharesLess({ mode: 'background', precision: 'exact' }, { mode: 'open', precision: 'city' }), true);
+test('a card answered after someone else wrote in the task stays open and turns nothing on', async () => {
+  await callApi(ctx('ann'), 'POST', '/api/location/settings', { mode: 'off' });
+  const t = chat();
+  assert.equal((await callApi(agentOf(t, 'ann'), 'POST', '/api/location/settings', { mode: 'open' })).status, 202);
+  const card = ask(t.id)!;
+  store.addEvent(t.id, { kind: 'user', text: 'hi', by: 'person', mode: 'continue', person: 'bob' } as never);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'location-open', askId: card.id })).status, 403);
+  assert.equal(((await callApi(ctx('ann'), 'GET', '/api/location')).body as { mode: string }).mode, 'off');
+  assert.ok(ask(t.id), 'the card stays open');
 });
 
 test('locationText: an old position says it may be out of date; on without a position says so', () => {

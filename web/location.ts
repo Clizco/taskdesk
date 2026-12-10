@@ -74,6 +74,25 @@ export function ageText(ms: number): string {
   return `${Math.floor(h / 24)} days ago`;
 }
 
+const RANK: Record<ShareMode, number> = { off: 0, open: 1, background: 2 };
+
+/** Whether `next` shares no more than `was`: off, or not more often and not more precisely. An agent may make such a
+ *  change at once (server/location.ts agentChange); anything more needs the person. */
+export function sharesLess(was: { mode: ShareMode; precision: Precision }, next: { mode: ShareMode; precision: Precision }): boolean {
+  if (next.mode === 'off') return true;
+  if (was.mode === 'off') return false;
+  return RANK[next.mode] <= RANK[was.mode] && (next.precision === 'city' || was.precision === 'exact');
+}
+
+/** The phone's own check: the server's setting may only take effect on this phone within what the person allowed on
+ *  this phone (`allowed`, kept on the device; null: never allowed). Anything more (off → on, open → background,
+ *  city → exact, e.g. after a card click elsewhere or a change made on the server alone) first asks on the phone:
+ *  "Your Taskdesk asks to share your location: Allow / Not now". A choice made in the phone app's own settings sets
+ *  `allowed` itself. */
+export function withinAllowed(allowed: { mode: ShareMode; precision: Precision } | null, server: { mode: ShareMode; precision: Precision }): boolean {
+  return sharesLess(allowed ?? { mode: 'off', precision: 'city' }, server);
+}
+
 /** Whether a sent value is a usable position (numbers in range, a sane accuracy, not from the future). */
 export function validFix(v: unknown, now: number): v is Fix {
   const f = v as Partial<Fix> | null;

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ageText, coarsen, precisionOf, shareModeOf, shouldSend, validFix } from './location.ts';
+import { ageText, coarsen, precisionOf, shareModeOf, shouldSend, validFix, withinAllowed } from './location.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./location.cases.json', import.meta.url), 'utf8'));
 
@@ -11,6 +11,7 @@ for (const c of cases.modes) test(`shareModeOf(${JSON.stringify(c.value)})`, () 
 for (const c of cases.precisions) test(`precisionOf(${JSON.stringify(c.value)})`, () => assert.equal(precisionOf(c.value), c.want));
 for (const c of cases.coarsen) test(`coarsen: ${c.name}`, () => assert.deepStrictEqual(coarsen(c.fix, c.precision), c.want));
 for (const c of cases.shouldSend) test(`shouldSend: ${c.name}`, () => assert.equal(shouldSend(c), c.want));
+for (const c of cases.withinAllowed) test(`withinAllowed: ${c.name}`, () => assert.equal(withinAllowed(c.allowed, c.server), c.want));
 for (const c of cases.ageText) test(`ageText(${c.ms})`, () => assert.equal(ageText(c.ms), c.want));
 
 test('validFix: numbers in range, a sane accuracy, not from the future or long ago', () => {

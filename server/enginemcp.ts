@@ -77,6 +77,20 @@ export function engineServerNames(taskId: string): string[] {
  * still list and call all of them.
  */
 export const CALLER = 'connectors';
+/** A tool call that reaches a taskdesk tool, directly (server `taskdesk`, or a display name `mcp__taskdesk__…`) or
+ *  through `connectors.call_tool` with `server: "taskdesk"`. The chat never keeps these as tool rows: their own cards
+ *  show them, and their results can hold private data (the person's location, location.ts), which must not land in
+ *  task events or go out over the WebSocket. `name` is either the bare server (with `tool`) or a display name. */
+export function reachesTaskdesk(server: string, tool: string, input: unknown): boolean {
+  let s = server;
+  let t = tool;
+  const m = /^mcp_{1,2}([A-Za-z0-9-]+?)_{1,2}(.+)$/.exec(server);
+  if (!tool && m) [s, t] = [m[1], m[2]];
+  if (s === 'taskdesk') return true;
+  const target = input && typeof input === 'object' ? (input as { server?: unknown }).server : undefined;
+  return s === CALLER && t === 'call_tool' && target === 'taskdesk';
+}
+
 // One tool with a tiny schema: agy shows only MCP tools whose schema is small (about 450 bytes in a live session).
 const CALLER_TOOLS = [
   {
