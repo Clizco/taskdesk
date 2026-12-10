@@ -109,6 +109,8 @@ final class Store: ObservableObject {
     @Published var failure: String?
     /// The text of a new task that did not start: the New task sheet opens with it again.
     var newTaskDraft: String?
+    /// That task's id: sent again with the same text, it keeps the id, so the server never starts it twice.
+    var newTaskDraftId: String?
     /// What another app shared (the share sheet, ShareInbox.swift): New task opens with its text and files.
     @Published var shared: SharedDraft?
     struct SharedDraft: Equatable { var text: String; var files: [URL] }
@@ -245,7 +247,12 @@ final class Store: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
-        API.resetConnections()
+        // Tailscale: connections kept alive from before may be dead now. The Taskdesk network needs no reset (its
+        // connections go to the node on 127.0.0.1); cancelling them only turned requests under way into errors.
+        if pairing?.mesh == nil { API.resetConnections() }
+        // What the app knew before it went away is old: sends wait for the connection (API.perform) instead of being
+        // refused as view only, until a list load that waited and failed says the server is really away.
+        if offline { offline = false }
         if network == nil {
             network = NotificationCenter.default.addObserver(forName: MeshNet.changed, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in await self?.afterNetworkChange() }
@@ -335,10 +342,18 @@ final class Store: ObservableObject {
             listAt = Date()
             if let p = pairing, !p.isDemo { ListCache.touch() }
             ok = true
+        } catch is CancellationError {
+            // The load was ended (the app went away): nothing failed.
         } catch {
-            self.error = error.localizedDescription
             if error is DecodingError { ErrorLog.add("Task list did not decode: \(error)") }
-            if case APIError.offline = error, !offline { offline = true }
+            // Away after the request's whole wait (API.perform): the offline line says it once, calmly; no second
+            // red line under it.
+            if case APIError.offline = error {
+                self.error = nil
+                if !offline { offline = true }
+            } else {
+                self.error = error.localizedDescription
+            }
         }
         loaded = true
         #if DEBUG

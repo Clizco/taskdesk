@@ -221,15 +221,33 @@ export class SiteTrail {
 /** How long an open card that asks the person to sign in (ask_user `browser`) holds its site at most. */
 export const CARD_HOLD_MS = 2 * 60 * 60_000;
 
-/** The sensitive sites the person's open sign-in cards point at (ask_user `browser`): the turn ended when the card went
- *  up, and the person signs in for the agent; their sign-in must still be there when the agent goes on. */
-export function cardHolds(cards: { url: string; at: number }[], sites: string[], now = Date.now()): string[] {
-  const out = new Set<string>();
-  for (const c of cards) {
-    const site = now - c.at < CARD_HOLD_MS ? sensitiveSiteOfUrl(c.url, sites) : null;
-    if (site) out.add(site);
+/** After a card hold ends, how long a site stays without one before a new sign-in card can hold it again. */
+export const CARD_COOLDOWN_MS = 2 * 60 * 60_000;
+
+/** A sign-in card for the person (ask_user `browser`): open (not answered or closed) or not. */
+export type SignInCard = { url: string; at: number; open: boolean };
+
+/**
+ * The sensitive sites the person's open sign-in cards point at (ask_user `browser`): the turn ended when the card went
+ * up, and the person signs in for the agent; their sign-in must still be there when the agent goes on. `cards` are all
+ * the person's recent sign-in cards, of every task. The hold lasts CARD_HOLD_MS from the first card for the site, and a
+ * new card (of any task: a side chat or a new task too) does not renew it: cards before the run's first card +
+ * CARD_HOLD_MS + CARD_COOLDOWN_MS belong to the same run. So a site is held at most 2 h in any 4 h.
+ */
+export function cardHolds(cards: SignInCard[], sites: string[], now = Date.now()): string[] {
+  const runs = new Map<string, { start: number; open: boolean }[]>();
+  for (const c of [...cards].sort((a, b) => a.at - b.at)) {
+    const site = sensitiveSiteOfUrl(c.url, sites);
+    if (!site) continue;
+    let list = runs.get(site);
+    if (!list) runs.set(site, (list = []));
+    const run = list.at(-1);
+    if (run && c.at < run.start + CARD_HOLD_MS + CARD_COOLDOWN_MS) run.open ||= c.open;
+    else list.push({ start: c.at, open: c.open });
   }
-  return [...out];
+  const out: string[] = [];
+  for (const [site, list] of runs) if (list.some((r) => r.open && now - r.start < CARD_HOLD_MS)) out.push(site);
+  return out;
 }
 
 /** Hosts with IndexedDB folders in a profile. */

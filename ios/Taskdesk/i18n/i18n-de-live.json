@@ -402,6 +402,11 @@
  "Not on the server's channel": "Nicht auf dem Kanal des Servers",
  "Show the whole card": "Ganze Karte zeigen",
  "Shows the whole card": "Zeigt die ganze Karte",
+ "The server is not reachable right now. Check your phone's connection.": "Der Server ist gerade nicht erreichbar. Prüf die Verbindung deines Handys.",
+ "Taskdesk is not reachable right now. Check your phone's connection.": "Taskdesk ist gerade nicht erreichbar. Prüf die Verbindung deines Handys.",
+ "The server is not reachable right now. Is Tailscale on?": "Der Server ist gerade nicht erreichbar. Ist Tailscale an?",
+ "Taskdesk is not reachable right now. Is Tailscale on?": "Taskdesk ist gerade nicht erreichbar. Ist Tailscale an?",
+ "it is still starting": "es startet noch",
  "{version} (build {build})": "{version} (Build {build})",
  "This app": "Diese App"
 }

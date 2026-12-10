@@ -41,7 +41,7 @@ import { UaPersona } from './uapersona.ts';
 import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
 import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
-import { cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
@@ -3078,7 +3078,7 @@ function siteTrail(name: string): SiteTrail {
  *  sign-in card (ask_user `browser`). They are left alone like a site with an open tab. */
 function heldSites(name: string, sites: string[]): string[] {
   const person = isMultiplayer() ? name : null;
-  return [...new Set([...siteTrail(name).held(), ...cardHolds(openSignInCards(person), sites)])];
+  return [...new Set([...siteTrail(name).held(), ...cardHolds(openSignInCards(person, CARD_HOLD_MS + CARD_COOLDOWN_MS), sites)])];
 }
 
 /** Wipes the sensitive sites of one profile that have no open tab (serialized per profile; never throws). */
