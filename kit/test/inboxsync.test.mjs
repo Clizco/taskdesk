@@ -613,3 +613,91 @@ test('searchMail: Gmail threads.list with the query as typed plus a metadata rea
   assert.deepEqual([f.thread.ext, f.thread.inbox, f.thread.unread, f.thread.messages[0].files], ['a1', false, true, ['contract.pdf']])
   assert.equal(s.gmailThread({ id: 'a1', messages: [msg('x', 'Jane <jane@example.com>', 'x', [])] }, 'me@example.com'), null, 'the sync still reads only the inbox')
 })
+
+test('fetchThread opens a Slack search hit as a conversation: a channel thread by channel:ts, a DM by its channel', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } } } }))
+  assert.deepEqual(s.slackExt('C1:1796690000.000100'), { channel: 'C1', ts: '1796690000.000100' })
+  assert.deepEqual(s.slackExt('D1'), { channel: 'D1', ts: null })
+  for (const bad of ['', 'C1:abc', 'x1', 'C1:1.2;rm', '../C1']) assert.equal(s.slackExt(bad), null, bad)
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    asked.push(m)
+    const ok = j => new Response(JSON.stringify({ ok: true, ...j }), { status: 200 })
+    if (m === 'auth.test') return ok({ user_id: 'UME', team_id: 'T9', url: 'https://x.slack.com/' })
+    if (m === 'conversations.info') return ok({ channel: u.searchParams.get('channel') === 'D1' ? { id: 'D1', is_im: true, user: 'U1' } : { id: 'C1', name: 'deals' } })
+    if (m === 'conversations.replies') return ok({ messages: [{ ts: '1796690000.000100', user: 'U1', text: 'the *old* contract', reply_count: 1 }, { ts: '1796690100.000100', user: 'UME', text: 'found it', thread_ts: '1796690000.000100' }] })
+    if (m === 'conversations.history') return ok({ messages: [{ ts: '1796680000.000100', user: 'U1', text: 'contract?' }] })
+    if (m === 'users.info') return ok({ user: { id: u.searchParams.get('user'), profile: { real_name: u.searchParams.get('user') === 'U1' ? 'Jane Weber' : 'Me' } } })
+    return new Response('{}', { status: 404 })
+  }
+  const t = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1:1796690000.000100' } }, { fetcher, dir })
+  assert.equal(t.ok, true, t.error)
+  assert.deepEqual([t.thread.ext, t.thread.subject, t.thread.inbox, t.thread.unread, t.thread.messages.length, t.thread.messages[1].fromMe, t.thread.url], ['C1:1796690000.000100', '#deals: the old contract', false, false, 2, true, 'https://x.slack.com/archives/C1'])
+  const d = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'D1' } }, { fetcher, dir })
+  assert.deepEqual([d.ok, d.thread.subject, d.thread.messages[0].text], [true, 'Jane Weber (DM)', 'contract?'])
+  assert.ok(asked.includes('conversations.history'), 'a DM reads its history')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1' } }, { fetcher, dir })).ok, false, 'a channel needs its message')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
+})
+
+test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted or encoded, the exact text', () => {
+  const m = s.gmailNew({ to: 'Jane Doe <Jane@Example.com>, bob@example.com', cc: 'jane@example.com, "Weber, Max" <max@example.com>', bcc: 'Jörg <joerg@example.com>', subject: 'Plan\r\nBcc: evil@example.com', text: 'Hallo,\nbis morgen' })
+  assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'])
+  assert.deepEqual(m.cc, ['"Weber, Max" <max@example.com>'], 'jane once only')
+  assert.equal(m.bcc.length, 1)
+  assert.match(m.bcc[0], /^=\?UTF-8\?B\?.+\?= <joerg@example\.com>$/)
+  const head = m.mime.split('\r\n\r\n')[0]
+  assert.match(head, /^To: Jane Doe <jane@example\.com>, bob@example\.com\r\n/)
+  assert.match(head, /\r\nSubject: Plan Bcc: evil@example\.com\r\n/, 'a line break in the subject never makes a header')
+  assert.equal(head.split('\r\n').filter((l) => l.startsWith('Bcc:')).length, 1)
+  assert.doesNotMatch(head, /In-Reply-To|References/)
+  const body = Buffer.from(m.mime.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+  assert.equal(body, 'Hallo,\r\nbis morgen')
+  assert.equal(Buffer.from(m.raw, 'base64url').toString('utf8'), m.mime)
+  assert.throws(() => s.gmailNew({ to: '', text: 'x' }), /name who it goes to/)
+  assert.throws(() => s.gmailNew({ to: 'jane', text: 'x' }), /not a mail address/)
+  assert.throws(() => s.gmailNew({ to: 'a@example.com\r\nBcc: b@example.com', text: 'x' }), /not a mail address/)
+  assert.throws(() => s.gmailNew({ to: Array.from({ length: 101 }, (_, i) => `p${i}@example.com`).join(','), text: 'x' }), /at most 100/)
+})
+
+test('composeMail: sends a new Gmail thread (no threadId), errors named, a lost answer is "not sure"', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const posted = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com' })
+    if (u.pathname.endsWith('/messages/send')) { posted.push(JSON.parse(init.body)); return ok({ id: 'new1', threadId: 'nt1' }) }
+    return new Response('{}', { status: 404 })
+  }
+  const r = await s.composeMail({ connector: 'google-work', to: 'jane@example.com', bcc: 'boss@example.com', subject: 'Hi', text: 'Hallo' }, { fetcher, dir })
+  assert.deepEqual([r.ok, r.messageId, r.threadId, r.to], [true, 'new1', 'nt1', ['jane@example.com', 'boss@example.com']])
+  assert.match(r.url, /#all\/nt1$/)
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].threadId, undefined, 'a new thread')
+  assert.match(Buffer.from(posted[0].raw, 'base64url').toString('utf8'), /^To: jane@example\.com\r\nBcc: boss@example\.com\r\nSubject: Hi\r\n/)
+  // Through runSync too (the kit command a shared server runs as the person).
+  assert.equal((await s.runSync({ compose: { connector: 'google-work', to: 'jane@example.com', text: 'x' } }, { fetcher, dir })).ok, true)
+  // Errors: nothing to send, a bad address (nothing posted), Slack, a missing connector.
+  const before = posted.length
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: ' ' }, { fetcher, dir })).error, /nothing to send/)
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane', text: 'x' }, { fetcher, dir })).error, /not a mail address/)
+  assert.equal(posted.length, before)
+  assert.equal((await s.composeMail({ connector: 'slack-acme', to: 'jane@example.com', text: 'x' }, { fetcher, dir })).unsupported, true)
+  assert.equal((await s.composeMail({ connector: 'gone', to: 'jane@example.com', text: 'x' }, { fetcher, dir })).ok, false)
+  const refused = async (url) => (new URL(url).pathname.endsWith('/profile') ? new Response(JSON.stringify({ emailAddress: 'me@example.com' })) : new Response(JSON.stringify({ error: { message: 'Invalid To header' } }), { status: 400 }))
+  assert.doesNotMatch((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: 'x' }, { fetcher: refused, dir })).error, /Not sure/)
+  const down = async (url) => (new URL(url).pathname.endsWith('/profile') ? new Response(JSON.stringify({ emailAddress: 'me@example.com' })) : new Response('oops', { status: 502 }))
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: 'x' }, { fetcher: down, dir })).error, /^Not sure it went out/)
+})
+
+test('gmailThread: each message keeps its sender\'s address (New mail\'s recipients)', () => {
+  const t = s.gmailThread({ id: 't1', messages: [msg('m1', 'Jane <Jane@example.com>', 'x'), msg('m2', 'nobody', 'y')] }, 'me@example.com')
+  assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
+})

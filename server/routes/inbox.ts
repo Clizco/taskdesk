@@ -7,6 +7,9 @@
 //   POST   /api/inbox/open                     { source, ext } a search result: the known thread, else the Gmail thread read
 //                                              and added (Archive unless it is in the Gmail inbox; no session starts)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
+//   GET    /api/inbox/contacts                 the people of the synced mail, most mailed first (New mail's recipients)
+//   POST   /api/inbox/compose                  { source, to, cc?, bcc?, subject?, text } the person's New mail, sent as a new Gmail
+//                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
@@ -22,6 +25,7 @@
 //   POST   /api/inbox/threads/:id/gmail        { op: star|unstar|trash|untrash|labels, add?, remove? } the person's own, in Gmail
 //   GET    /api/inbox/threads/:id/labels       the channel's Gmail labels (?fresh=1)
 //   POST   /api/inbox/threads/:id/slack        { op: react, ts, name, on } the person's own reaction in Slack (403 for agents)
+//   GET    /api/inbox/threads/:id/slack-members the Slack workspace's people for @mentions (avatars via the image proxy)
 //   GET    /api/inbox/threads/:id/slack        the Slack conversation as it looks (names, avatars via the image proxy, files, reactions, emoji)
 //   GET    /api/inbox/threads/:id/mail         the mail as it looks (HTML with proxied images, recipients, files, labels)
 //   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
@@ -32,10 +36,11 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
+import { contactsOf } from '../../web/mailcompose.ts';
 import { send, stop } from '../runner.ts';
 import { imageLinks, imagePath } from '../mailimg.ts';
 import { slackForView } from '../slackview.ts';
@@ -200,7 +205,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
   return { q, local, remote, errors };
 }
 
-/** A search result the person opens: the thread the Inbox has, else (Gmail) the thread read whole and added. It was
+/** A search result the person opens: the thread the Inbox has, else (Gmail, Slack) the thread read whole and added. It was
  *  found outside the Inbox, so it goes to the Archive unless Gmail has it in the inbox; no session starts for it. */
 export async function openResult(person: string | null, body: Record<string, unknown>): Promise<{ thread: InboxThread } | { status: number; error: string }> {
   const sourceId = typeof body.source === 'string' ? body.source : '';
@@ -210,13 +215,45 @@ export async function openResult(person: string | null, body: Record<string, unk
   if (!s || !ext) return { status: 404, error: 'No such channel or conversation' };
   const have = d.threads.find((t) => t.source === s.id && t.ext === ext);
   if (have) return { thread: have };
-  if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, error: 'Only mail read through a Gmail connector opens here; open it in the channel itself.' };
+  if (!sendsInCode(s)) return { status: 400, error: 'Only Gmail and Slack read through a connector open here; open it in the channel itself.' };
   const r = await fetchInCode(person, s, ext);
   if (!r.ok || !r.thread) return { status: 400, error: r.error ?? 'Could not read the mail thread' };
   const t = r.thread;
   const { incoming: _incoming, ...up } = upsertThread(person, { source: s.id, ext: t.ext, subject: t.subject, url: t.url, people: t.people, messages: t.messages, state: t.inbox ? (t.auto ? 'fyi' : t.mine ? 'handled' : 'needs') : 'done' });
   const thread = t.unread ? up : updateThread(person, up.id, { unread: false }, 'person');
   return { thread };
+}
+
+/** The person's New mail: sent in code through the channel's Gmail connector, then the new thread is read in (to the
+ *  Archive: it is not in the Gmail inbox; a reply brings it back), so it shows at once. Agents never get here. */
+// One send per draft attempt (`key`, made by the page per attempt): a second request with the same key (a double click,
+// a retry after a lost answer) gets the first one's answer and never sends again. Kept 10 minutes.
+const composing = new Map<string, { at: number; p: Promise<{ status: number; body: Record<string, unknown> }> }>();
+export async function compose(person: string | null, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const key = typeof body.key === 'string' && /^[\w-]{8,80}$/.test(body.key) ? `${person ?? ''}|${body.key}` : null;
+  const now = Date.now();
+  for (const [k, v] of composing) if (now - v.at > 10 * 60_000) composing.delete(k);
+  const had = key ? composing.get(key) : undefined;
+  if (had) return had.p;
+  const p = composeOnce(person, body);
+  if (key) composing.set(key, { at: now, p });
+  return p;
+}
+async function composeOnce(person: string | null, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const long = composeTooLong(body);
+  if (long) return { status: 400, body: { error: long } };
+  const s = readInbox(person).sources.find((x) => x.id === body.source);
+  if (!s) return { status: 404, body: { error: 'No such channel' } };
+  if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, body: { error: 'New mail goes out through a Gmail connector.' } };
+  const r = await composeInCode(person, s, body);
+  // A send that may have left: 502 with `unsure`, so the page asks before a second send.
+  if (!r.ok) return /^Not sure it went out/.test(r.error ?? '') ? { status: 502, body: { error: r.error, unsure: true } } : { status: 400, body: { error: r.error ?? 'Could not send' } };
+  let thread: InboxThread | undefined;
+  if (r.threadId) {
+    const o = await openResult(person, { source: s.id, ext: r.threadId }).catch(() => null);
+    if (o && 'thread' in o) thread = o.thread;
+  }
+  return { status: 200, body: { ok: true, messageId: r.messageId, url: r.url, to: r.to, ...(thread ? { thread: brief(thread) } : {}) } };
 }
 
 export function register(router: Router) {
@@ -245,6 +282,16 @@ export function register(router: Router) {
         return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, brief(r.thread));
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
+      if (parts[2] === 'contacts' && parts.length === 3 && method === 'GET') {
+        const d = readInbox(person);
+        const mail = new Set(d.sources.filter((x) => x.channel === 'email').map((x) => x.id));
+        return json(res, 200, { contacts: contactsOf(d.threads.filter((t) => mail.has(t.source)), d.sources.map((x) => x.account)) });
+      }
+      if (parts[2] === 'compose' && parts.length === 3 && method === 'POST') {
+        if (by === 'agent') return json(res, 403, { error: 'Only the person sends a new mail (their own Send in New mail).' });
+        const r = await compose(person, await readBody(req));
+        return json(res, r.status, r.body);
+      }
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
         await syncPerson(person, research);
@@ -303,6 +350,12 @@ export function register(router: Router) {
           // Avatars and custom emoji are public addresses: they load through the image proxy, signed for this person.
           return json(res, 200, slackForView(await readSlackInCode(person, t, src, url.searchParams.get('fresh') === '1'), (a) => imagePath(person, a)));
         }
+        if (parts[4] === 'slack-members' && parts.length === 5 && method === 'GET') {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          return json(res, 200, slackForView(await slackMembersInCode(person, src), (a) => imagePath(person, a)));
+        }
         // A reaction in Slack itself (the person's own click; never an agent's), on a message of this conversation.
         if (parts[4] === 'slack' && parts.length === 5 && method === 'POST') {
           const t = findThread(person, id);
@@ -355,7 +408,7 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const body = await readBody(req);
           // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
-          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files };
+          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files, broadcast: body.broadcast };
           if (how.mode === 'forward') {
             const cur = findThread(person, id);
             const src = cur && readInbox(person).sources.find((s) => s.id === cur.source);

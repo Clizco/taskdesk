@@ -125,3 +125,32 @@ test('slackView react: reactions.add / remove as a form POST; already there coun
   assert.equal((await r({ ts: '1700000001.000200', name: 'a b', on: true })).ok, false)
   assert.equal(sent.length, n)
 })
+
+test('slackView members: active people only, paged, cached a day; a send can go to the channel too', async () => {
+  let asked = 0
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    if (m === 'auth.test') return ok({ ok: true, user_id: 'ME', team_id: 'T9', url: 'https://acme.slack.com/' })
+    if (m === 'users.list') {
+      asked++
+      return u.searchParams.get('cursor')
+        ? ok({ ok: true, members: [{ id: 'U3', name: 'cy', profile: { real_name: 'Cy Park' } }], response_metadata: { next_cursor: '' } })
+        : ok({ ok: true, members: [{ id: 'U1', name: 'ana', profile: { display_name: 'Ana', real_name: 'Ana Diaz', image_48: 'https://avatars.slack-edge.com/a.png' } }, { id: 'U2', deleted: true, name: 'gone' }, { id: 'B1', is_bot: true, name: 'ci' }, { id: 'USLACKBOT', name: 'slackbot' }], response_metadata: { next_cursor: 'n2' } })
+    }
+    if (m === 'chat.postMessage') return ok({ ok: true, ts: '1700000009.000100', sent: Object.fromEntries(init.body) })
+    if (m === 'chat.getPermalink') return ok({ ok: true, permalink: 'https://acme.slack.com/x' })
+    return ok({ ok: false })
+  }
+  const r = await runSync({ slack: { op: 'members', connector: 'slack-acme' } }, { fetcher, dir })
+  assert.deepEqual(r, { ok: true, me: 'ME', members: [{ id: 'U1', name: 'Ana', full: 'Ana Diaz', avatar: 'https://avatars.slack-edge.com/a.png' }, { id: 'U3', name: 'Cy Park' }] })
+  await runSync({ slack: { op: 'members', connector: 'slack-acme' } }, { fetcher, dir })
+  assert.equal(asked, 2, 'the second read comes from the cache')
+  const posted = []
+  const spy = async (url, init) => (new URL(url).pathname.endsWith('postMessage') && posted.push(Object.fromEntries(init.body)), fetcher(url, init))
+  await runSync({ send: { channel: 'slack', connector: 'slack-acme', text: 'hi <@U1>', channelId: 'C1', threadTs: '1700000000.000100', broadcast: true } }, { fetcher: spy, dir })
+  await runSync({ send: { channel: 'slack', connector: 'slack-acme', text: 'hi', channelId: 'C1', threadTs: '1700000000.000100' } }, { fetcher: spy, dir })
+  assert.equal(posted[0].reply_broadcast, 'true')
+  assert.equal(posted[0].text, 'hi <@U1>')
+  assert.equal(posted[1].reply_broadcast, undefined)
+})

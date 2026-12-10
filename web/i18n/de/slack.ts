@@ -11,4 +11,11 @@ export const DE_SLACK: Record<string, string> = {
   "Took back :{name}: in Slack": ":{name}: in Slack zurückgenommen",
   "Search emoji": "Emoji suchen",
   "No emoji found": "Kein Emoji gefunden",
+  "Also send as a direct message": "Auch als Direktnachricht senden",
+  "Also send to the group": "Auch an die Gruppe senden",
+  "Also send to #{channel}": "Auch an #{channel} senden",
+  "Also send to the channel": "Auch an den Channel senden",
+  "People to mention": "Personen zum Erwähnen",
+  "Loading people…": "Personen werden geladen…",
+  "How it looks in Slack": "So sieht es in Slack aus",
 };

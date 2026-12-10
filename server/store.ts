@@ -286,9 +286,10 @@ export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title
  *  Send now; the agent's step is being stopped and it reads the message at once (the clients show "Sending now…"). */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; sendingNow?: boolean };
 
-/** `hidden`: the person rewound the conversation to before this event, or cancelled this queued message. Hidden events
+/** `hidden`: the person rewound the conversation to before this event, or cancelled this queued message, or the agent
+ *  replaced this card in the same turn before the person answered it (asks.ts replacedUnseen). Hidden events
  *  stay in the file but getEvents leaves them out. */
-export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
+export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
@@ -943,6 +944,17 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
+
+/** The open cards that ask the person to sign in to a site in the server browser (ask_user `browser`), of one person's
+ *  tasks (null: every task, single-user). The sensitive-site wipe keeps those sites (sensitive.ts `cardHolds`). */
+export function openSignInCards(person: string | null): { url: string; at: number }[] {
+  const out: { url: string; at: number }[] = [];
+  for (const t of tasks) {
+    if (!t.asking || (person !== null && t.owner !== person)) continue;
+    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && !e.answered && !e.closed && !e.deciding) out.push({ url: e.browser, at: e.at });
+  }
+  return out;
+}
 
 /** Keeps Task.asking in step with the task's cards (the lists show a task with an open card under Needs input). A card
  *  that opens while the task waits in Later ends the reminder: the task needs the person now and comes back to Needs

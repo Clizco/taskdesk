@@ -45,3 +45,14 @@ img.sl-av { object-fit: cover; border-radius: var(--radius-sm); background: var(
 .menu .sl-react-grid button { justify-content: center; width: 32px; height: 32px; padding: 0; font-size: var(--fs-lg); }
 .menu .sl-react-grid button.on { background: var(--surface-hover); }
 .sl-react-grid .sl-emoji-img { width: 20px; height: 20px; }
+/* The reply box of a Slack conversation (web/SlackCompose.tsx). */
+.sl-compose { position: relative; display: grid; gap: 6px; }
+.sl-compose:empty { display: none; }
+.menu.sl-mentions { left: 0; right: auto; width: min(360px, 100%); max-height: 300px; overflow-y: auto; }
+.menu.sl-mentions button { height: 34px; }
+.menu.sl-mentions button[data-on] { background: var(--surface-hover); }
+.menu.sl-mentions button .muted { overflow: hidden; text-overflow: ellipsis; }
+.sl-mention-av { flex: none; width: 22px; height: 22px; border-radius: var(--radius-2xs); background: var(--surface-strong); object-fit: cover; }
+.sl-preview { padding: 6px 10px; border-left: 3px solid var(--line-soft); display: grid; gap: 2px; }
+.sl-preview .sl-text { font-size: var(--fs-md); }
+.sl-broadcast { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; width: fit-content; }

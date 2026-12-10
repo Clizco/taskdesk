@@ -42,9 +42,11 @@ import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
 import { SlackMessage, SlackPlace, useSlackEmoji } from "./SlackBody.tsx";
-import { emojify, toggleReaction } from "./slackview.ts";
+import { SlackCompose } from "./SlackCompose.tsx";
+import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
@@ -212,6 +214,13 @@ function useKept<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
+/** Writes one kept value (useKept's storage) from outside the list, e.g. the thread's ⌘K going to a view. */
+function writeKept(key: string, v: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {}
+}
+
 /** The search's words marked in a row (inboxsearch.ts highlight). */
 function Hi({ text, marks }: { text: string; marks: string[] }) {
   if (!marks.length) return <>{text}</>;
@@ -236,6 +245,8 @@ let keptQuery: string | null = null;
 let keptScur: string | null = null;
 /** The mailbox's own search waits this long after the last key (Enter asks at once). */
 const REMOTE_AFTER_MS = 350;
+/** A search hit of this channel comes into the Inbox (read in code with its connector), not out to the app. */
+const opensHere = (s?: { channel: string; connector?: string }) => !!s?.connector && (s.channel === "email" || s.channel === "slack");
 const farKey = (h: Pick<InboxRemoteHit, "source" | "ext">) => `far:${h.source}:${h.ext}`;
 
 export function InboxList(props: {
@@ -389,11 +400,12 @@ export function InboxList(props: {
   );
 
   const sources_ = data?.sources;
-  /** A hit of the mailbox's own search: a Gmail thread comes into the Inbox (Archive) and opens; Slack opens in Slack. */
+  /** A hit of the mailbox's own search: a Gmail thread or Slack conversation comes into the Inbox (Archive) and opens;
+   *  a channel the Inbox does not read in code opens in its own app. */
   const openFar = useCallback(
     (h: InboxRemoteHit) => {
       const s = sources_?.find((x) => x.id === h.source);
-      if (s?.channel !== "email") {
+      if (!opensHere(s)) {
         if (h.url) window.open(h.url, "_blank", "noopener");
         return;
       }
@@ -456,6 +468,48 @@ export function InboxList(props: {
     }
   };
 
+  // Read and unread from the list (U), like the thread's U: in the Inbox and in Gmail (the mirror), Z takes it back.
+  const markRead = useCallback(
+    (t: InboxThread, unread: boolean) => {
+      const ok = unread ? tr("Marked unread") : tr("Marked read");
+      putAway(t, ok, { unread }).then(() => flash(ok, { undo: true }), (e: Error) => flash(e.message));
+    },
+    [flash, tr],
+  );
+  // The selected conversation, for ⌘K (inboxcommands.ts): the search's cursor while searching, else the list's.
+  const selected = searching ? found.local.find((x) => x.id === scurKey) ?? null : view === "channels" ? null : cur ?? null;
+  useEffect(() => {
+    setInboxSel({ thread: selected, open: false, starred: null, sources });
+  }, [selected, sources]);
+  useEffect(() => () => setInboxSel(null), []);
+  /** One command of ⌘K or a key (inboxcommands.ts) on the selected conversation, or on the list itself. */
+  const act = useCallback(
+    (a: InboxAct) => {
+      if (a === "compose") return void window.dispatchEvent(new Event(INBOX_COMPOSE));
+      if (a === "search") return openSearch();
+      if (a.startsWith("view:")) return closeSearch(), setView(a.slice(5) as InboxView | "channels");
+      if (a.startsWith("source:")) return closeSearch(), setView("inbox"), setSource(a === "source:all" ? null : a.slice(7));
+      const t = selected;
+      if (!t) return;
+      if (a === "done") return done(t);
+      if (a === "snooze") return setSnoozing(t.id);
+      if (a === "read" || a === "unread") return markRead(t, a === "unread");
+      if (a === "open") return void (t.url && window.open(t.url, "_blank", "noopener"));
+      // Reply, Star, Label, Trash: in the open thread (it runs the command once it has opened).
+      if (THREAD_ACTS.has(a)) {
+        queueAct(t.id, a);
+        if (searching) keptScur = t.id;
+        props.onOpen(t.id);
+      }
+    },
+    [selected, done, markRead, openSearch, closeSearch, setView, setSource, searching, props],
+  );
+  useEffect(() => {
+    const on = (e: Event) => act((e as CustomEvent<InboxAct>).detail);
+    window.addEventListener(INBOX_ACT, on);
+    return () => window.removeEventListener(INBOX_ACT, on);
+  }, [act]);
+
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (typing() || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
@@ -465,6 +519,9 @@ export function InboxList(props: {
       };
       const k = e.key;
       if (k === "/" && view !== "channels") return take(), openSearch();
+      if (k === "c" && sources.some((x) => x.channel === "email" && x.connector)) return take(), act("compose");
+      if (k === "O" && selected?.url) return take(), act("open");
+      if (k === "u" && selected) return take(), act(selected.unread ? "read" : "unread");
       if (searching) {
         if (k === "Escape") return take(), closeSearch();
         if (k === "j" || k === "ArrowDown") return take(), stepSearch(1);
@@ -488,7 +545,7 @@ export function InboxList(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local]);
+  }, [list, live, cur, view, done, props, searching, openSearch, closeSearch, stepSearch, openKey, scurKey, found.local, act, selected, sources]);
 
   const counts = useMemo(() => sourceCounts(threads, now), [threads, now]);
 
@@ -536,7 +593,7 @@ export function InboxList(props: {
   const farRow = (h: InboxRemoteHit) => {
     const key = farKey(h);
     const s = byId.get(h.source);
-    const slack = s?.channel === "slack";
+    const outside = !opensHere(s);
     const sel = scurKey === key;
     return (
       <div key={key} className="ib-row-wrap">
@@ -547,20 +604,20 @@ export function InboxList(props: {
           className={`ib-row ib-far ${sel ? "sel" : ""} ${h.unread ? "unread" : ""}`}
           onClick={() => openFar(h)}
           onMouseMove={() => !sel && setScur(key)}
-          data-tip={slack ? tr("Open in Slack · ↵") : tr("Bring it into the Inbox and open it · ↵")}
+          data-tip={outside ? tr("Open in Slack · ↵") : tr("Bring it into the Inbox and open it · ↵")}
         >
           <SrcBadge s={s} small />
           <span className="ib-who">
             <Hi text={h.from || tr("Unknown")} marks={marks} />
           </span>
           <span className="ib-line">
-            {opening === key ? <span className="ib-tag work">{tr("Opening…")}</span> : slack ? <span className="ib-tag fyi">{tr("Open in Slack")} ↗</span> : null}
+            {opening === key ? <span className="ib-tag work">{tr("Opening…")}</span> : outside ? <span className="ib-tag fyi">{tr("Open in Slack")} ↗</span> : null}
             <span className="ib-subj">
               <Hi text={h.subject} marks={marks} />
             </span>
             {h.snippet && (
               <span className="ib-pv">
-                — <Hi text={h.snippet} marks={marks} />
+                — <Hi text={s?.channel === "slack" ? emojify(h.snippet, slackEmoji) : h.snippet} marks={marks} />
               </span>
             )}
           </span>
@@ -615,6 +672,11 @@ export function InboxList(props: {
         <h1>{tr("Inbox")}</h1>
         <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Archive") }, { value: "snoozed", label: tr("Later") }]} />
         <span className="ib-sp" />
+        {sources.some((x) => x.channel === "email" && x.connector) && (
+          <IconButton label={tr("New mail")} tip={tr("New mail · C")} onClick={() => act("compose")}>
+            <I.pencil />
+          </IconButton>
+        )}
         {view !== "channels" && !!sources.length && (
           <IconButton label={tr("Search")} tip={tr("Search every conversation and your mailbox · /")} on={searching} onClick={() => (searching ? closeSearch() : openSearch())}>
             <I.search />
@@ -686,6 +748,8 @@ export function InboxList(props: {
         <span>{tn("{key} archive", { key: <kbd>E</kbd> })}</span>
         <span>{tn("{key} later", { key: <kbd>H</kbd> })}</span>
         <span>{tn("{key} search", { key: <kbd>/</kbd> })}</span>
+        <span>{tn("{key} new mail", { key: <kbd>C</kbd> })}</span>
+        <span>{tn("{key} commands", { key: <kbd>⌘K</kbd> })}</span>
         <span>{searching ? tn("{key} close the search", { key: <kbd>Esc</kbd> }) : tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
       </footer>
     </div>
@@ -1085,6 +1149,10 @@ export function InboxThreadPane(props: {
   const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
   // A Slack conversation as it looks in Slack (SlackBody.tsx), read when it opens.
   const [slack, setSlack] = useState<SlackView | null>(null);
+  // Slack's compose: "also send to the channel", and the workspace's people a send turns @Names into mentions with.
+  const [broadcast, setBroadcast] = useState(false);
+  const slackMembers = useRef<Member[]>([]);
+  const onSlackMembers = useCallback((m: Member[]) => (slackMembers.current = m), []);
   const [compose, setCompose] = useState<Compose>({ mode: "all" });
   const [fwdText, setFwdText] = useState("");
   // The thread's Gmail labels (STARRED, Label_…) from the mail read, changed at once by S and L; and their names.
@@ -1113,6 +1181,7 @@ export function InboxThreadPane(props: {
     setUnfold(false);
     setMail(null);
     setSlack(null);
+    setBroadcast(false);
     setLabels(null);
     setLabeling(false);
     setCompose({ mode: "all" });
@@ -1236,8 +1305,10 @@ export function InboxThreadPane(props: {
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
     setDirty(false);
     setPosting(true);
-    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : undefined;
-    api.inboxSend(t.id, text, how).then(
+    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack && broadcast ? { broadcast: true } : undefined;
+    // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.
+    const people = [...Object.entries(slack?.people ?? {}).map(([id, p]) => ({ id, name: p.name, full: p.full })), ...slackMembers.current];
+    api.inboxSend(t.id, isSlack ? toSlackText(text, people) : text, how).then(
       (r) => {
         setPosting(false);
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
@@ -1246,10 +1317,11 @@ export function InboxThreadPane(props: {
         // The conversation stays open: the sent message shows in it (J or Esc moves on).
         if (r) setFull(r);
         setCompose({ mode: "all" });
+        setBroadcast(false);
       },
       (e: Error) => (setPosting(false), flash(e.message)),
     );
-  }, [t, draft, source, flash, tr, compose, fwdText, isMail, full, mail]);
+  }, [t, draft, source, flash, tr, compose, fwdText, isMail, full, mail, isSlack, broadcast, slack]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -1354,6 +1426,53 @@ export function InboxThreadPane(props: {
     );
   }, [t, flash, tr]);
 
+  // ⌘K's commands (inboxcommands.ts) for this conversation, the same as its keys.
+  const runAct = useCallback(
+    (a: InboxAct) => {
+      if (!t) return;
+      if (a === "compose") return void window.dispatchEvent(new Event(INBOX_COMPOSE));
+      if (a.startsWith("view:") || a.startsWith("source:") || a === "search") {
+        // The list's views and channels: back to the list, which takes them.
+        if (a.startsWith("view:")) writeKept("inbox:view", a.slice(5));
+        if (a === "source:all") writeKept("inbox:source", null);
+        else if (a.startsWith("source:")) (writeKept("inbox:view", "inbox"), writeKept("inbox:source", a.slice(7)));
+        props.onBack();
+        if (a === "search") window.setTimeout(() => window.dispatchEvent(new CustomEvent(INBOX_ACT, { detail: "search" })), 0);
+        return;
+      }
+      if (a === "done") return done();
+      if (a === "snooze") return setSnoozing(true);
+      if (a === "reply") return startCompose(isMail ? "reply" : "all");
+      if (a === "all") return startCompose("all");
+      if (a === "forward" && isMail) return startCompose("forward");
+      if (a === "star" && isMail && labels) return star();
+      if (a === "label" && isMail && labels) return openLabels();
+      if (a === "trash" && isMail) return trash();
+      if (a === "unread") return markUnread();
+      if (a === "read") return void api.inboxEditThread(t.id, { unread: false }).catch((e: Error) => flash(e.message));
+      if (a === "open" && t.url) window.open(t.url, "_blank", "noopener");
+    },
+    [t, props, done, startCompose, isMail, labels, star, openLabels, trash, markUnread, flash],
+  );
+  useEffect(() => {
+    if (props.inList) return;
+    const on = (e: Event) => runAct((e as CustomEvent<InboxAct>).detail);
+    window.addEventListener(INBOX_ACT, on);
+    return () => window.removeEventListener(INBOX_ACT, on);
+  }, [runAct, props.inList]);
+  // A command picked in the list for this conversation (Reply, Star, …): it runs once the thread can (star and labels
+  // need the mail's labels).
+  useEffect(() => {
+    if (!t) return;
+    const a = takeAct(id, (x) => !((x === "star" || x === "label") && isMail && !labels));
+    if (a) runAct(a);
+  }, [id, t, labels, isMail, runAct]);
+  useEffect(() => {
+    if (props.inList || !t) return;
+    setInboxSel({ thread: t, open: true, starred: labels ? labels.has("STARRED") : null, sources: data.sources });
+  }, [t, labels, data.sources, props.inList]);
+  useEffect(() => () => setInboxSel(null), []);
+
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (document.querySelector(".scrim")) return;
@@ -1379,6 +1498,8 @@ export function InboxThreadPane(props: {
       const k = e.key;
       if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
       if (k === "Escape") return take(), props.onBack();
+      if (k === "c" && !props.inList && data.sources.some((x) => x.channel === "email" && x.connector)) return take(), runAct("compose");
+      if (k === "O" && t?.url) return take(), runAct("open");
       const i = list.findIndex((x) => x.id === id);
       if (k === "j") return take(), list[i + 1] && props.onOpen(list[i + 1].id);
       if (k === "k") return take(), i > 0 && props.onOpen(list[i - 1].id);
@@ -1395,7 +1516,7 @@ export function InboxThreadPane(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail, labels, star, openLabels, trash]);
+  }, [list, id, t, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail, labels, star, openLabels, trash, runAct, data.sources]);
 
   if (!t) {
     return (
@@ -1776,6 +1897,20 @@ export function InboxThreadPane(props: {
             onBlur={saveDraft}
             rows={Math.min(18, Math.max(3, draft.split("\n").length + 1))}
           />
+          )}
+          {isSlack && !fwd && (
+            <SlackCompose
+              box={box}
+              text={draft}
+              setText={(v) => (setDraft(v), setDirty(true))}
+              threadId={t.id}
+              view={slack}
+              emoji={slackEmoji}
+              thread={t.ext.includes(":") || !!target}
+              broadcast={broadcast}
+              setBroadcast={setBroadcast}
+              onMembers={onSlackMembers}
+            />
           )}
           <div className="ib-draft-acts">
             <Button variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">

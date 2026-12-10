@@ -47,6 +47,9 @@ import {
   readPersonOrder,
   applyCheck,
   checkResult,
+  parseOAuthUsage,
+  type ScopedWindow,
+  type ExtraUsage,
   type CheckResult,
   type UsageFrom,
   regMarkLimited,
@@ -77,7 +80,7 @@ const REFRESH_EVERY = 10 * 60_000;
 
 export type Window = { pct: number; resetsAt: number | null };
 /** `noFiveHour`: the account has only a weekly limit (e.g. Claude Ultra), so there is no 5-hour window to show. */
-export type Usage = { fiveHour: Window | null; sevenDay: Window | null; at: number; noFiveHour?: boolean };
+export type Usage = { fiveHour: Window | null; sevenDay: Window | null; at: number; noFiveHour?: boolean; scoped?: ScopedWindow[]; extra?: ExtraUsage };
 export type Account = {
   n: number;
   email: string;
@@ -167,10 +170,10 @@ async function fetchUsage(token: string): Promise<Usage | null> {
   try {
     const r = await fetch(USAGE_URL, { headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' }, signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return null;
-    const j = (await r.json()) as Record<string, { utilization?: number; resets_at?: string } | null>;
-    const win = (w: { utilization?: number; resets_at?: string } | null | undefined): Window | null =>
-      w && typeof w.utilization === 'number' ? { pct: w.utilization, resetsAt: toMs(w.resets_at) } : null;
-    return { fiveHour: win(j.five_hour), sevenDay: win(j.seven_day), at: Date.now() };
+    const u = parseOAuthUsage(await r.json());
+    if (!u) return null;
+    const { from: _, ...usage } = u;
+    return usage;
   } catch {
     return null;
   }

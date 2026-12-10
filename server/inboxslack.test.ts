@@ -40,3 +40,12 @@ test('a reaction is the person\'s own, on a message of the conversation', async 
   r = await api('GET', `/api/inbox/threads/nope/slack`);
   assert.equal(r.status, 404);
 });
+
+test('sendInput: a Slack reply goes to the channel too only when the person picked it', async () => {
+  const { sendInput } = await import('./inboxsync.ts');
+  const t = { ext: 'C1:1700000000.000100', messages: [{ id: '1700000000.000100', from: 'Ana', fromMe: false, at: 1, text: 'hi' }] } as never;
+  const s = { id: 's', channel: 'slack', account: 'Acme', connector: 'slack-x' } as never;
+  assert.equal(sendInput(t, s, 'ok', { broadcast: true }).broadcast, true);
+  assert.equal(sendInput(t, s, 'ok', { broadcast: 'yes' }).broadcast, undefined);
+  assert.equal(sendInput(t, s, 'ok').broadcast, undefined);
+});

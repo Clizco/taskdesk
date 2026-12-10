@@ -265,6 +265,33 @@ export async function react(a, c, { fetcher = fetch } = {}) {
   return { ok: false, error: `Slack ${a.on ? 'reactions.add' : 'reactions.remove'}: ${j.error ?? 'failed'}` }
 }
 
+/** The workspace's people for @mentions in the reply box: everyone active and not an app, cached a day. */
+export const MEMBERS_MAX = 3000
+export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
+  const token = slackToken(c)
+  const auth = await slackCall(fetcher, token, 'auth.test')
+  const team = String(auth.team_id ?? 'team').replace(/[^\w-]/g, '')
+  const file = path.join(CACHE, `slack-members-${team}.json`)
+  const hit = readJson(file, null)
+  if (hit && now - (hit.at ?? 0) < DAY && Array.isArray(hit.members)) return { ok: true, me: auth.user_id, members: hit.members }
+  const out = []
+  let cursor
+  do {
+    const r = await slackCall(fetcher, token, 'users.list', { limit: 200, cursor })
+    for (const u of r.members ?? []) {
+      if (!u?.id || u.deleted || u.is_bot || u.is_app_user || u.id === 'USLACKBOT') continue
+      const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
+      if (!name) continue
+      const full = u.profile?.real_name || u.real_name
+      out.push({ id: u.id, name: String(name).slice(0, 80), ...(full && full !== name ? { full: String(full).slice(0, 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
+    }
+    cursor = r.response_metadata?.next_cursor || undefined
+  } while (cursor && out.length < MEMBERS_MAX)
+  fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
+  writeJson(file, { at: now, members: out })
+  return { ok: true, me: auth.user_id, members: out }
+}
+
 /** The Slack view's entry: {op, connector, account, ...}. */
 export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
   const c = a?.connector ? connectorsOf(dir)[a.connector] : null
@@ -272,6 +299,7 @@ export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Da
   try {
     if (a.op === 'read') return await readSlack(a, c, { fetcher, now })
     if (a.op === 'react') return await react(a, c, { fetcher })
+    if (a.op === 'members') return await members(c, { fetcher, now })
     return { ok: false, error: 'unknown Slack action' }
   } catch (e) {
     return { ok: false, error: String(e.message ?? e).slice(0, 300) }

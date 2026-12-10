@@ -29,7 +29,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -76,7 +76,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
 import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, agentKeyEnv, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -1294,6 +1294,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   }
   // Server first, then the person's computer (placement.ts): a turn a person's message starts may go to their computer
   // or wait for room. Never a turn in the middle of work (the orchestrator's, a restart's, a scheduled run's).
+  // The state from before the message: a question the agent answers puts the task back there (stateBefore).
+  const before = { status: task0.status, pending: task0.pending };
   if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
     // A message that comes while the placement is being decided (no session yet, so `deliver` sends it here again)
@@ -1301,6 +1303,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const along = placing.get(task0.id);
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
     placing.set(task0.id, []);
+    // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
+    // it, never still as the stop before (a "Done" row right after the person sent something).
+    if (mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
     const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
     const more = placing.get(task0.id);
     placing.delete(task0.id);
@@ -1325,7 +1330,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     live: new Set(),
     tools: new Set(),
     idle: false,
-    ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksSomething(text), askedIds: evIds } : {}),
+    ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
   running.set(task.id, run);
@@ -2536,16 +2541,19 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
+    // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
+    const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
     if (run && engineRelayOn()) {
-      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit });
+      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
       run.relay = rc;
       return rc;
     }
-    return runAs(owner, 'agy', args, { cwd: task.cwd, unit });
+    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
   }
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))) as NodeJS.ProcessEnv;
+  // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -2559,7 +2567,8 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
     spec,
     process: (task, run, unit = unitForTask(task.id)) => {
       if (isMultiplayer() && run) run.unit = unit;
-      return acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}) });
+      const env = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
+      return acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}) });
     },
     note: otherEngineNote(spec.label, 'its plan tool'),
   };
@@ -4617,6 +4626,13 @@ export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pe
   return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait;
 }
 
+/** A task in Working with a session but no turn after a restart: the service stopped between two turns (the
+ *  orchestrator deciding after a stop, or the placement of the person's next message). Nothing in memory goes on with
+ *  it, so it would show as working for good. Waits that start by themselves (room, the person's computer) are no cut. */
+export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'placeWait' | 'macWait'>): boolean {
+  return t.status === 'working' && !t.busy && !!t.sessionId && !t.placeWait && !t.macWait;
+}
+
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
   // A card changed while the service was down: the lists need Task.asking right.
@@ -4656,7 +4672,10 @@ export function recover() {
     const snap = (t.relay ?? null) as RelaySnap | null;
     if (snap) updateTask(t.id, { relay: null });
     if (snap?.token) restoreMcpToken(t.id, snap.token);
-    if (!t.busy) continue;
+    if (!t.busy) {
+      if (cutBetweenTurns(t)) settleCut(t);
+      continue;
+    }
     updateTask(t.id, { busy: false });
     const queued = t.queue.map((q) => q.text);
     updateTask(t.id, { queue: [] });
@@ -4669,6 +4688,18 @@ export function recover() {
     }
     resumeAfterRestart(t, queued, asked);
   }
+}
+
+/** After a restart cut a task off between two turns (cutBetweenTurns): a message of the person no turn read yet goes to
+ *  the agent now; else the stop the orchestrator was looking at waits for the person, as an escalation would. */
+function settleCut(t: Task) {
+  const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
+  if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
+    void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
+    return;
+  }
+  addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted while the orchestrator looked at this stop, so it waits for you.' });
+  updateTask(t.id, { status: 'input', pending: openAsks(t.id).length ? 'ask' : 'reply' });
 }
 
 /** A snapshot this start can attach to: a session (Claude Code, Codex, agy) of a person on this server, of the engine
