@@ -35,8 +35,13 @@ class TaskdeskApp : Application() {
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                 MeshNode.setForeground(true, Pairing.load(this@TaskdeskApp)?.mesh)
+                // Location sharing follows the server's choice: read it again, then start or stop the updates.
+                LocationShare.setForeground(this@TaskdeskApp, true)
             }
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = MeshNode.setForeground(false, null)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                MeshNode.setForeground(false, null)
+                LocationShare.setForeground(this@TaskdeskApp, false)
+            }
         })
         createChannels(this)
     }

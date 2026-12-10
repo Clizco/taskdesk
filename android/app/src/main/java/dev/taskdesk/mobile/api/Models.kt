@@ -379,6 +379,20 @@ data class ChatEvent(
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
 @Serializable data class Switch(val on: Boolean = false)
 
+/** Location sharing (GET /api/location, server/routes/location.ts; web/location.ts): off by default; the person's
+ *  choice lives on the server, which the app follows (LocationShare). `since`/`at` in ms. */
+@Serializable data class LocationState(
+    val mode: String = "off",
+    val precision: String = "city",
+    val since: Double? = null,
+    val fix: SharedFix? = null,
+) {
+    @Serializable data class SharedFix(val lat: Double = 0.0, val lon: Double = 0.0, val accuracy: Double = 0.0, val place: String? = null, val city: String? = null, val at: Double = 0.0)
+}
+
+/** POST /api/location's answer: the mode and precision the server has now. */
+@Serializable data class LocationSent(val ok: Boolean = false, val kept: Boolean = false, val mode: String = "off", val precision: String = "city")
+
 /** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
 @Serializable data class BugReportsPage(
     val sending: Boolean = true,

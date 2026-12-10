@@ -247,6 +247,11 @@ class Api(private val pairing: Pairing) {
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
+    /** Location sharing (server/routes/location.ts): the state, a change of it, and the phone's latest position. A
+     *  server without it answers 404; a position while sharing is off 409. */
+    suspend fun location(): LocationState = json.decodeFromString(LocationState.serializer(), send("/api/location"))
+    suspend fun setLocation(body: Map<String, Any?>): LocationState = json.decodeFromString(LocationState.serializer(), send("/api/location/settings", "POST", body))
+    suspend fun sendLocation(body: Map<String, Any?>): LocationSent = json.decodeFromString(LocationSent.serializer(), send("/api/location", "POST", body))
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */

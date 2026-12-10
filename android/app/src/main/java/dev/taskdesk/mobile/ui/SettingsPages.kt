@@ -117,6 +117,8 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
                 if (me.voice != false) item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
                 item { SetFoot(if (me.multiplayer == true) tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from the server replaces it.")
                     else tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from Taskdesk replaces it.")) }
+                // Location sharing (LocationShare.kt): hidden on a server without it and in the demo.
+                item { LocationSection(offline) }
                 item { Head(tr("Bug reports")) }
                 item { SwitchRow(tr("Offer bug reports on errors"), null, bugReports?.offers != false, bugReports != null && !offline, actions.bugOffers) }
                 item { SetFoot(tr("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")) }
@@ -142,10 +144,10 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
 }
 
 @Composable
-private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onClick)
-        Text(title, color = LocalPalette.current.ink)
+internal fun RadioRow(title: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onClick, enabled = enabled)
+        Text(title, color = if (enabled) LocalPalette.current.ink else LocalPalette.current.inkFaint)
     }
 }
 

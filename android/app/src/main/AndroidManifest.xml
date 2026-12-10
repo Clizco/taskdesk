@@ -13,7 +13,15 @@
     <!-- Pairing: the QR code of ⇧I is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
          Camera asks for it too (with CAMERA declared, Android refuses the camera app without it). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Location sharing (LocationShare.kt, docs/location.md): off by default; asked when the person turns it on in
+         Settings › Behavior. City level asks only for the approximate one; "Also in the background" for "Allow all the time". -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <queries>
         <!-- Dictation's live text (LiveText.kt): the phone's speech recognizer. -->
@@ -182,6 +190,8 @@
         <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <receiver android:name=".push.NotificationActions" android:exported="false" />
+        <!-- Location sharing "Also in the background": Android's low-power updates while the app is closed (LocationShare.kt). -->
+        <receiver android:name=".LocationReceiver" android:exported="false" />
         <!-- The camera app writes a new photo here (cache/camera) before it is attached. -->
         <provider
             android:name="androidx.core.content.FileProvider"
