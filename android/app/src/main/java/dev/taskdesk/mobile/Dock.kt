@@ -171,13 +171,12 @@ object Cards {
     }
 
     /** Where the small Archive goes under the agent's last text (replyArchiveOf in web/dock.ts), or null. */
-    fun replyArchive(events: List<ChatEvent>, dock: Dock, busy: Boolean, status: String, pending: String?): String? {
-        if (busy || status != "input" || pending !in setOf("reply", "done", "ask")) return null
+    fun replyArchive(events: List<ChatEvent>, dock: Dock, busy: Boolean, status: String): String? {
+        // Whenever the agent is idle and no card is open, whatever the turn ended with (also a question or an error).
+        if (busy || status != "input") return null
         if (dock.card != null || events.any { it.kind == "ask" && it.answered != true && it.closed == null && it.hidden == null }) return null
         val last = events.lastOrNull { it.hidden == null && it.kind in setOf("user", "ask", "done", "assistant") }
-        if (last?.kind != "assistant") return null
-        // A reply that asks the person something is not an end: no Archive yet.
-        return if (pending == "reply" && asksSomething(last.text ?: "")) null else last.id
+        return if (last?.kind == "assistant") last.id else null
     }
 
     /**

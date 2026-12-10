@@ -171,7 +171,9 @@ vaults, so there is one set of vaults however many devices hold them (`server/co
   to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
   phone. Setting up again with another key needs `replace` and drops the old key's copies.
 - **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
-- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). The phone's half:
+- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). Linking (the
+  phone's "Link with your computer") does not turn the Computer guard on: the guard is a switch of its own on the
+  computer (⇧D, Touch ID there), and it stays as it was. The phone's half:
   right after it, the phone seals its copies of each vault to the computer key itself (`setMacKey` with `sealed` for
   release and `keep` for reading, `macKeep` in the phone's logins page lists what the computer lacks). The computer's
   half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to the phone key
@@ -302,7 +304,14 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   `~/.taskdesk/logins-tokens.json` lists the vaults, no token, refused for file.read/file.write), and the same token
   sealed to the iPhone's Secure Enclave key goes to the server (`POST /api/site-logins/phone-token`, `setPhoneToken`,
   the vault's `sealed`, purpose `keep`, "Sealed tokens" below). Only the phone opens it, after Face ID, to use it
-  itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before). The Mac uses the SDK in Node
+  itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before).
+  Removing a 1Password vault (item or free) in Settings › Passwords marks it removed on the server (`removed` in the
+  person's config): the computer gets `items-forget` (at once, or when it connects next) and deletes its token from
+  the Keychain (`forgetVault`, the helper's `token-del`, which asks nothing), and its lists and its shares for the phone
+  do not add the vault back. A setup run on the computer after the removal (its vault's `addedAt` is newer) brings it
+  back and ends the mark. The setup script's own replacement of a vault of the same name sends `keepOnComputer`.
+  The sync reads only the tokens of the item vaults it lists: each read is a Keychain read, and macOS asks again for
+  every item each time the helper's code changed (an unsigned build is a new program to the Keychain). The Mac uses the SDK in Node
   (officially supported); the iPhone runs it in a hidden WKWebView (`OnePassword.swift`): the SDK targets Node, so a
   small loader gives it its modules and instantiates its WebAssembly core asynchronously, and its requests go through
   URLSession (1Password's servers allow browsers only from their own sites), only over https to 1Password's own hosts.

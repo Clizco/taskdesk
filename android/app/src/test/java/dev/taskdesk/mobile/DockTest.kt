@@ -68,18 +68,15 @@ class DockTest {
         val events = listOf(user("a"), d, user("Why X?"), s)
         val dock = Cards.dockOf(events, true)
         assertNull(dock.done)
-        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "reply"))
-        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "done"))
+        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input"))
         val stamped = listOf(user("a"), d, user("Why X?", asks = true), s)
-        assertNull(Cards.replyArchive(stamped, Cards.dockOf(stamped, true), false, "input", "done"))
-        assertNull(Cards.replyArchive(events, dock, true, "input", "reply"))
-        assertNull(Cards.replyArchive(events, dock, false, "input", "error"))
-        assertNull(Cards.replyArchive(events + user("more"), dock, false, "input", "reply"))
-        val asking = listOf(user("a"), said("PR #12 is open. Should I merge it?"))
-        assertNull(Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "reply"))
-        val inCode = listOf(user("a"), said("Fixed `a ? b : c` in https://example.com/x?y=1."))
-        assertEquals(inCode[1].id, Cards.replyArchive(inCode, Cards.dockOf(inCode, true), false, "input", "reply"))
-        assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "done"))
+        assertNull(Cards.replyArchive(stamped, Cards.dockOf(stamped, true), false, "input"))
+        assertNull(Cards.replyArchive(events, dock, true, "input"))
+        assertNull(Cards.replyArchive(events, dock, false, "working"))
+        assertNull(Cards.replyArchive(events + user("more"), dock, false, "input"))
+        // A reply that asks something ("Which demo do you mean?") still gets Archive: the person may just end the task.
+        val asking = listOf(user("Try the demo"), said("Which demo do you mean?"))
+        assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input"))
     }
 
     @Test fun wantsTextWithInputOrNothingToClick() {

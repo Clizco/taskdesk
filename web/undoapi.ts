@@ -222,16 +222,18 @@ export const AT_CLICK = [
   "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
-  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail",
+  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail", "inboxSlackReact",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
   // Location sharing: the web only turns it off, which deletes the last position on purpose (server/location.ts);
   // turning it on again is the person's choice on the phone (OS permission), not an undo.
   "setLocation",
+  // The tour's answers: each step has its own Back in the tour.
+  "onboardingStep",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

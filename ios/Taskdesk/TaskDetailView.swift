@@ -119,14 +119,12 @@ struct TaskDetailView: View {
         guard let last = events.lastIndex(where: { $0.kind == "user" && $0.explain != true && $0.by != "system" && $0.by != "orchestrator" && $0.voice?.state == "pending" }) else { return [] }
         return Set(events[..<last].filter { $0.kind == "ask" && $0.answered != true && $0.closed == nil && $0.proposal == nil }.map(\.id))
     }
-    /// A turn that ended with plain text and no card shows: a small Archive under it, since the chat often just ends
-    /// there. Also when the task waits for a done card or a question that is not on the screen: never a dead end. A
-    /// reply whose text asks the person something gets none (web/dock.ts `replyArchiveOf`).
+    /// The agent is idle and no card is open: a small Archive under its last text, whatever the turn ended with (a
+    /// reply, also one that asks something, a stop, an error, a card not on the screen), so the person can always end
+    /// the task in one click; an open question card keeps the place to itself (web/dock.ts `replyArchiveOf`).
     private var replyArchive: Bool {
-        guard own, !isWorking, task?.status == "input", ["reply", "done", "ask"].contains(task?.pending ?? ""), openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
-        guard let last = events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) }), last.kind == "assistant" else { return false }
-        // A reply that asks the person something is not an end: no Archive yet.
-        return !(task?.pending == "reply" && PastAnswer.asksSomething(last.text ?? ""))
+        guard own, !isWorking, task?.status == "input", openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
+        return events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
     }
 
     // MARK: The dock (docs/cards.md §1)
@@ -318,9 +316,6 @@ struct TaskDetailView: View {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
                 VStack(alignment: .leading, spacing: 14) {
                     Color.clear.frame(height: 0).id("top")
-                    if let t = task, let brief = t.brief {
-                        Text(brief).font(.footnote).foregroundStyle(Palette.inkFaint).padding(.bottom, 2)
-                    }
                     if showSkeleton { ChatSkeleton().transition(.opacity) }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)

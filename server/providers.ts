@@ -798,6 +798,8 @@ export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
 // ---- Models and status ----
 
 const modelCache = new Map<string, { at: number; models: Model[] }>();
+const MODELS_CACHE_MS = 5 * 60_000;
+const MODELS_EMPTY_MS = 30_000;
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
@@ -813,7 +815,7 @@ const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5',
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
   const cacheKey = p.kind === 'acp' ? `${p.id}\0${person ?? ''}` : p.id;
   const hit = modelCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
+  if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
@@ -849,6 +851,8 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   if (p.kind === 'codex' && !DEMO) {
     const who = codexLister();
     if (who !== undefined) codexListed = await codexModelList(who).catch(() => []);
+    // The lister's Codex gave nothing (not signed in, or no answer in time): the asking person's own Codex.
+    if (!codexListed.length && person !== undefined && person !== who) codexListed = await codexModelList(person).catch(() => []);
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
@@ -865,7 +869,10 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === id)?.label : undefined;
     return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
   });
-  modelCache.set(cacheKey, { at: Date.now(), models });
+  // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
+  // Codex left every picker with only "Default model" for that long.
+  const emptyCodex = p.kind === 'codex' && !DEMO && !codexListed.length;
+  modelCache.set(cacheKey, { at: emptyCodex ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
   return models;
 }
 

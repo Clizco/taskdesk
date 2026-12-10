@@ -710,9 +710,16 @@ struct API {
 
     /// Drops the open connections. Call it each time the app opens: after the background, or after Tailscale
     /// reconnected, a kept-alive connection can be dead, and requests on it hang until the timeout.
+    ///
+    /// The old session is not invalidated at once: a request off the main thread may have read `session` just before
+    /// the swap and still makes its task on it, and a task on an invalidated session throws an Objective-C exception
+    /// that ends the app (a TestFlight crash in `API.send` from `Store.refresh`). Its running requests are cancelled
+    /// (a read runs once more on the new session), and it is invalidated a minute later, when nothing can still use it.
     @MainActor static func resetConnections() {
-        session.invalidateAndCancel()
+        let old = session
         session = makeSession()
+        old.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { old.finishTasksAndInvalidate() }
     }
 
     func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {

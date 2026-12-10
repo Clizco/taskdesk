@@ -183,7 +183,7 @@ fun ChatScreen(
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     var cancelled by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled }
-    val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status, task.pending)
+    val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
     val steps = remember(events) { PlanRules.ofChat(events) }
     val list = rememberLazyListState()
     // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.

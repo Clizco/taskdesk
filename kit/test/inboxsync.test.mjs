@@ -53,6 +53,7 @@ test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirr
 })
 
 test('slackText, slackHits, slackConversations', () => {
+  assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
   const im = { id: 'D1', is_im: true }
   const ch = { id: 'C1', name: 'eng' }
@@ -561,4 +562,54 @@ test('gmailChange / gmailAction: star, trash and labels on the thread; only the 
   assert.deepEqual(calls.at(-1).slice(0, 2), ['POST', '/gmail/v1/users/me/threads/t1/untrash'])
   assert.equal((await s.gmailAction({ ...base, ext: 't1', op: 'labels', add: ['INBOX'] }, { fetcher, dir })).ok, false)
   assert.equal((await s.gmailAction({ connector: 'gone', ext: 't1', op: 'star' }, { fetcher, dir })).unsupported, true)
+})
+
+test('searchMail: Gmail threads.list with the query as typed plus a metadata read per thread; Slack search.messages; fetchThread reads a thread outside the inbox', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const asked = []
+  const meta = (id, from, labels, snippet) => ({ id, labelIds: labels, internalDate: '1700000000000', snippet, payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Old contract' }] } })
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    asked.push(u.pathname + u.search)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.hostname === 'gmail.googleapis.com') {
+      if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '1' })
+      if (u.pathname.endsWith('/threads')) return ok({ threads: [{ id: 'a1' }, { id: 'gone' }] })
+      if (u.pathname.endsWith('/threads/a1') && u.searchParams.get('format') === 'metadata') return ok({ id: 'a1', messages: [meta('x1', 'Jane Weber <jane@example.com>', ['UNREAD', 'STARRED'], 'the &amp; contract'), meta('x2', 'Me <me@example.com>', ['SENT'], 'signed')] })
+      if (u.pathname.endsWith('/threads/a1')) return ok({ id: 'a1', messages: [{ ...msg('x1', 'Jane Weber <jane@example.com>', 'Here is the contract', ['UNREAD']), payload: { mimeType: 'multipart/mixed', headers: [{ name: 'From', value: 'Jane Weber <jane@example.com>' }, { name: 'Subject', value: 'Old contract' }], parts: [{ mimeType: 'text/plain', body: { data: enc('Here is the contract') } }, { mimeType: 'application/pdf', filename: 'contract.pdf', body: { size: 10, attachmentId: 'att' } }] } }] })
+      return new Response('{}', { status: 404 })
+    }
+    if (u.hostname === 'slack.com') {
+      const m = u.pathname.slice('/api/'.length)
+      if (m === 'search.messages') {
+        assert.equal(u.searchParams.get('query'), 'contract')
+        return ok({ ok: true, messages: { matches: [
+          { ts: '1796690000.1', user: 'U1', username: 'jane', channel: { id: 'C1', name: 'deals' }, text: 'the <https://example.com|contract>', permalink: 'https://x.slack.com/archives/C1/p1' },
+          { ts: '1796680000.1', user: 'U1', username: 'jane', channel: { id: 'D1', is_im: true }, text: 'contract?', permalink: 'https://x.slack.com/archives/D1/p2' },
+          { ts: '1796670000.1', user: 'U1', username: 'jane', channel: { id: 'D1', is_im: true }, text: 'older contract', permalink: 'https://x.slack.com/archives/D1/p3' },
+        ] } })
+      }
+    }
+    return new Response('{}', { status: 404 })
+  }
+  const g = await s.runSync({ search: { channel: 'email', connector: 'google-work', account: 'me@example.com', q: 'from:jane "old contract"' } }, { fetcher, dir })
+  assert.equal(g.ok, true, g.error)
+  assert.ok(asked.some(a => a.includes('/threads?') && decodeURIComponent(a).includes('q=from:jane "old contract"')), 'the query goes to Gmail as typed')
+  assert.ok(asked.some(a => a.includes('/threads/a1?format=metadata') && a.includes('metadataHeaders=Subject')), 'a light read per thread')
+  assert.equal(g.hits.length, 1, 'a thread that is gone is left out')
+  assert.deepEqual([g.hits[0].ext, g.hits[0].subject, g.hits[0].from, g.hits[0].snippet, g.hits[0].unread, g.hits[0].starred, g.hits[0].inbox, g.hits[0].count], ['a1', 'Old contract', 'Jane Weber', 'signed', true, true, undefined, 2])
+  const sl = await s.searchMail({ channel: 'slack', connector: 'slack-acme', account: 'Acme', q: 'contract' }, { fetcher, dir })
+  assert.equal(sl.ok, true)
+  assert.deepEqual(sl.hits.map(h => [h.ext, h.subject, h.snippet, h.url]), [['C1:1796690000.1', '#deals', 'the contract (https://example.com)', 'https://x.slack.com/archives/C1/p1'], ['D1', 'jane (DM)', 'contract?', 'https://x.slack.com/archives/D1/p2']], 'one hit per conversation, the newest')
+  assert.deepEqual(await s.searchMail({ channel: 'email', connector: 'google-work', q: '  ' }, { fetcher, dir }), { ok: true, hits: [] })
+  assert.equal((await s.searchMail({ channel: 'email', connector: 'nope', q: 'x' }, { fetcher, dir })).unsupported, true)
+  // Opening a result: the whole thread, also when it is not in the inbox, with its attachment names.
+  const f = await s.runSync({ fetch: { channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 'a1' } }, { fetcher, dir })
+  assert.equal(f.ok, true)
+  assert.deepEqual([f.thread.ext, f.thread.inbox, f.thread.unread, f.thread.messages[0].files], ['a1', false, true, ['contract.pdf']])
+  assert.equal(s.gmailThread({ id: 'a1', messages: [msg('x', 'Jane <jane@example.com>', 'x', [])] }, 'me@example.com'), null, 'the sync still reads only the inbox')
 })

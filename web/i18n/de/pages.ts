@@ -184,7 +184,7 @@ export const DE_PAGES: Record<string, string> = {
   'Open a dialog': 'Dialog öffnen',
   'Open a view': 'Ansicht öffnen',
   'Open full screen': 'Im Vollbild öffnen',
-  'Open in Chrome': 'In Chrome öffnen',
+  'Open in your browser': 'In deinem Browser öffnen',
   'Open in the server browser': 'Im Server-Browser öffnen',
   'Open the file': 'Datei öffnen',
   'Optional': 'Optional',

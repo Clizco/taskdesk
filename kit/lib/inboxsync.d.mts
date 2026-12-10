@@ -1,6 +1,6 @@
 export type SyncSource = { id: string; channel: string; connector?: string; account?: string; cursor?: string; since?: number; /** Gmail: the conversations the Inbox has (ext) */ known?: string[]; /** Gmail: threads an earlier run could not read yet (quota) */ pending?: SyncPending[] };
 export type SyncPending = { id: string; /** from a catch-up: history, no session */ history?: boolean };
-export type SyncMessage = { id: string; from: string; fromMe: boolean; at: number; text: string; to?: string; reply?: string };
+export type SyncMessage = { id: string; from: string; fromMe: boolean; at: number; text: string; to?: string; reply?: string; /** attachment names */ files?: string[] };
 export type SyncThread = { ext: string; subject?: string; url?: string; people: string[]; messages: SyncMessage[]; auto?: boolean; /** the person wrote last */ mine?: boolean; /** found by the mirror: history, no session */ history?: boolean };
 export type SyncResult = { id: string; ok: boolean; cursor?: string; threads?: SyncThread[]; error?: string; unsupported?: boolean; /** first run, expired cursor or more than one run can read: history, no sessions */ catchup?: boolean; /** Gmail: the threads in the inbox now, the unread ones, and whether the list is whole */ inbox?: string[]; unread?: string[]; inboxComplete?: boolean; unreadComplete?: boolean; /** Gmail: threads left for the next run */ pending?: SyncPending[]; /** Gmail's quota stopped the run early; what it read is kept */ limited?: boolean; note?: string };
 export type Readable = { connector: string; channel: 'email' | 'slack'; account: string; label: string };
@@ -29,3 +29,12 @@ export type GmailOp = 'star' | 'unstar' | 'trash' | 'untrash' | 'labels' | 'list
 export type GmailLabel = { id: string; name: string; color?: string };
 export function gmailChange(a: { op: GmailOp; add?: string[]; remove?: string[] }): { addLabelIds?: string[]; removeLabelIds?: string[] } | null;
 export function gmailAction(a: { connector?: string; account?: string; ext?: string; op: GmailOp; add?: string[]; remove?: string[] }, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; labels?: GmailLabel[]; error?: string; unsupported?: boolean }>;
+export const connectorsOf: (dir?: string) => Record<string, { recipe?: string; env?: Record<string, string> }>;
+export type SearchInput = { channel: string; connector?: string; account?: string; q: string };
+export type SearchHit = { ext: string; subject: string; from: string; at: number; snippet: string; url: string; count?: number; unread?: boolean; starred?: boolean; /** Gmail: in the inbox now */ inbox?: boolean };
+export const SEARCH_MAX: number;
+export function searchMail(a: SearchInput, opts?: { fetcher?: typeof fetch; dir?: string; clock?: () => number; sleep?: (ms: number) => Promise<void> }): Promise<{ ok: boolean; hits?: SearchHit[]; error?: string; unsupported?: boolean }>;
+export function gmailHit(th: unknown, me: string): SearchHit | null;
+export function slackHit(m: unknown): SearchHit;
+export type FetchedThread = SyncThread & { inbox: boolean; unread: boolean };
+export function fetchThread(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; thread?: FetchedThread; error?: string; unsupported?: boolean }>;

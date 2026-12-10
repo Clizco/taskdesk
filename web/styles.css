@@ -1944,7 +1944,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .chat-head .phone-back span { display: none; }
   .phone .chat-head { padding-top: calc(env(safe-area-inset-top) + 4px); padding-bottom: 4px; }
   .phone .chat-actions > * { display: none; }
-  .phone .chat-actions > .phone-only, .phone .chat-actions > .head-later, .phone .chat-actions > [aria-label="Archive"], .phone .chat-actions > [aria-label="Unarchive"], .phone .chat-actions > [aria-label="Server browser"] { display: inline-grid; width: 44px; height: 44px; color: var(--ink); }
+  .phone .chat-actions > .phone-only, .phone .chat-actions > .head-compact, .phone .chat-actions > [aria-label="Server browser"] { display: inline-grid; width: 44px; height: 44px; color: var(--ink); }
   .phone .chat-actions svg { width: 21px; height: 21px; }
   .phone .chat-body { padding: 16px 14px 20px; }
   .phone .chat-foot { padding: 6px 12px calc(env(safe-area-inset-bottom) + 6px); border-top: 0.5px solid var(--line); background: var(--bg); }
@@ -2303,7 +2303,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Header quick actions (Next, Later, Archive, Details) as buttons while the header has room; else only the "…" menu. */
 .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; anchor-name: --chat-head; height: var(--bar-h); padding: 0 12px 0 20px; container-type: inline-size; container-name: chathead; }
 .head-quick { display: flex; align-items: center; gap: 2px; }
-@container chathead (max-width: 640px) { .head-quick { display: none; } }
+/* Later and Archive as their own icons when the quick actions are hidden: an idle task always offers Archive. */
+.head-compact { display: none; }
+@container chathead (max-width: 640px) { .head-quick { display: none; } .head-compact { display: inline-grid; } }
 .phone .head-quick { display: none; }
 
 /* Claude usage of the account new tasks use, under the CPU/RAM line; a click opens the accounts (⇧A). */

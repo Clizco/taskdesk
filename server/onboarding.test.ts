@@ -22,18 +22,18 @@ const { getSettings } = await import('./settings.ts');
 const { loadStored } = await import('./setupitems.ts');
 // CI runs the suite in server mode too (TASKDESK_MODE=server): there the tour has no install step.
 const server = (await import('./mode.ts')).isServer();
-const firstStep = server ? 'model' : 'install';
+const firstStep = 'hello';
 
 type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; note?: string; then?: string };
 const agent: import('./ctx.ts').Ctx = { ...LOCAL_CTX, via: 'task-1' };
 const post = async (body: Record<string, unknown>, ctx = agent) => callApi(ctx, 'POST', '/api/onboarding', body);
 const get = async () => (await callApi(LOCAL_CTX, 'GET', '/api/onboarding')).body as View;
 
-test('the step list: the AI setup only, computer use only on a Mac, no install on a server, an app list cleaned', () => {
-  assert.deepEqual(ob.defaultSteps(false), ['install', 'model']);
-  assert.deepEqual(ob.defaultSteps(true), ['install', 'model', 'computer', 'access']);
-  assert.deepEqual(ob.defaultSteps(false, true), ['model', 'github', 'intro']);
-  assert.deepEqual(ob.defaultSteps(true, true), ['model', 'github', 'computer', 'access', 'intro']);
+test('the step list: name and use, then the AI setup, computer use only on a Mac, no install on a server, an app list cleaned', () => {
+  assert.deepEqual(ob.defaultSteps(false), ['hello', 'use', 'install', 'model']);
+  assert.deepEqual(ob.defaultSteps(true), ['hello', 'use', 'install', 'model', 'computer', 'access']);
+  assert.deepEqual(ob.defaultSteps(false, true), ['hello', 'use', 'model', 'github', 'intro']);
+  assert.deepEqual(ob.defaultSteps(true, true), ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro']);
   assert.deepEqual(ob.cleanSteps(['intro', 'hello', 'intro', 'nope'], true), ['hello', 'intro']);
   assert.deepEqual(ob.cleanSteps(['install', 'model'], false, true), ['model']);
   // The permissions screen only together with its question, and never off a Mac.
@@ -66,7 +66,7 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), server ? ['model', 'github', 'intro'] : ['install', 'model']);
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['hello', 'use', 'install', 'model']);
   assert.equal(first.finished, false);
   if (!server) {
     // Install is done only when everything is there (Claude Code is missing here).
@@ -120,7 +120,8 @@ test('done runs the effect, and is refused while it is not true', async () => {
   // The person's own clicks are marked as the person's.
   const p = (await post({ step: 'intro', action: 'done' }, LOCAL_CTX)).body as View;
   assert.equal(p.steps.find((s) => s.id === 'intro')?.by, 'person');
-  assert.equal(p.current, firstStep);
+  // Name and use are done above: the first open step is the AI setup's first.
+  assert.equal(p.current, server ? 'model' : 'install');
   // An outside agent over plain HTTP says who it is.
   const o = (await post({ step: 'intro', action: 'skip', by: 'agent' }, LOCAL_CTX)).body as View;
   assert.equal(o.steps.find((s) => s.id === 'intro')?.by, 'agent');

@@ -2,7 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkState, runVerdict, trunkHealthOf, order, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealthOf, jobsReader, order, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -75,4 +75,17 @@ test('order: hotfixes first, then by the time the label was added', () => {
     { number: 5, hotfix: false, queuedAt: null },
   ]
   assert.deepEqual(order(prs).map((p) => p.number), [4, 2, 5, 3, 1])
+})
+
+test('jobs of a run are read again while a core job runs, kept once it decided (a queued run keeps its updated_at)', () => {
+  const running = coreJobs({ 'Typecheck, test, build': job('Typecheck, test, build', 'in_progress', null) })
+  const answers = [running, coreJobs(), running]
+  let calls = 0
+  const read = jobsReader(new Map(), () => answers[calls++])
+  const run = { id: 7, run_attempt: 1, status: 'queued', updated_at: 'same' }
+  assert.equal(runVerdict(read(run)).state, 'running')
+  assert.equal(runVerdict(read(run)).state, 'green')
+  assert.equal(runVerdict(read(run)).state, 'green') // kept: no third fetch
+  assert.equal(calls, 2)
+  assert.equal(trunkHealthOf([run], read).state, 'green')
 })

@@ -34,7 +34,7 @@ import { macSignedKey, failLogin, retryLogin, approveLogin, checkFreeToken, chec
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { shareToPhone } from './computerkey.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
-import { approveOnPhone } from './itemsonmac.ts';
+import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 
@@ -482,7 +482,10 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       // A Taskdesk vault goes with the vault itself (Settings › Passwords), never as a website-logins entry.
       if (parts.length === 4 && parts[3] === 'remove') {
         if (isOwnVault(person, body.vault)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords.' });
-        return json(res, 200, { ok: removeVault(person, body.vault) });
+        const ok = removeVault(person, body.vault);
+        // The computer forgets its token for it too (now, or when it connects next).
+        if (ok && typeof body.vault === 'string') forgetOnMac(person, [body.vault]);
+        return json(res, 200, { ok });
       }
       if (parts.length === 5 && parts[4] === 'approve') return json(res, 200, { grant: await approveOnPhone(person, parts[3], body as Record<string, unknown>) });
       if (parts.length === 5 && parts[4] === 'deny') return json(res, 200, { grant: denyLogin(person, parts[3]) });

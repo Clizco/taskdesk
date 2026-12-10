@@ -147,6 +147,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "this server": "dieser Server",
   "this computer": "dieser Computer",
   "the server browser": "dem Server-Browser",
+  "your browser": "deinem Browser",
   "Usage: where the limits go": "Nutzung: wohin die Limits gehen",
   "Memory: what agents remember about you": "Gedächtnis: was Agenten über dich wissen",
   "I'm closing my computer: its tasks push their work and go on on this server": "Ich klappe meinen Computer zu: seine Aufgaben pushen ihre Arbeit und machen auf diesem Server weiter",

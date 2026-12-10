@@ -449,8 +449,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Unlock on {host} approves logins on request · key {code}': 'Entsperren auf {host} gibt Logins auf Anfrage frei · Schlüssel {code}',
   'not yet for {names} (run the setup again)': 'noch nicht für {names} (Einrichtung noch einmal ausführen)',
   'Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face': 'Öffne Taskdesk auf deinem Handy (Einstellungen › Dein Computer) und bestätige mit Fingerabdruck oder Gesicht',
-  'Turn on Computer guard in the phone app (Settings › Your computer): then approving on this computer works too':
-    'Schalte den Computerschutz in der Handy-App ein (Einstellungen › Dein Computer): Dann geht die Freigabe auch auf diesem Computer',
+  'Link the phone app with this computer (Settings › Your computer): then approving on this computer works too':
+    'Verknüpfe die Handy-App mit diesem Computer (Einstellungen › Dein Computer): Dann geht die Freigabe auch auf diesem Computer',
   'Not all vaults': 'Nicht alle Tresore',
   'Waits for your phone': 'Wartet auf dein Handy',
   'Phone only': 'Nur Handy',
@@ -475,7 +475,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Nothing runs on the computer for the server without your approval: unlock on the computer': 'Nichts läuft für den Server auf dem Computer ohne deine Freigabe: entsperre am Computer',
   'The server runs commands, sessions and tools on the computer without asking you': 'Der Server führt Befehle, Sitzungen und Werkzeuge auf dem Computer aus, ohne dich zu fragen',
   'Phone approvals on': 'Freigaben am Handy an',
-  'Phone approvals off: phone app › Settings › Your computer › Turn on Computer guard': 'Freigaben am Handy aus: Handy-App › Einstellungen › Dein Computer › Computerschutz einschalten',
+  'Phone approvals off: phone app › Settings › Your computer › Link with your computer': 'Freigaben am Handy aus: Handy-App › Einstellungen › Dein Computer › Mit deinem Computer verknüpfen',
   '(stopping, waits for the computer)': '(wird beendet, wartet auf den Computer)',
   'Computer guard': 'Computerschutz',
   'Your computer asks you to unlock (fingerprint, face or password); only then it changes': 'Dein Computer bittet dich, zu entsperren (Fingerabdruck, Gesicht oder Passwort); erst dann ändert es sich',

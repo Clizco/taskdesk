@@ -2,7 +2,7 @@
 // The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
-// claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens Chrome.
+// claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -115,7 +115,7 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
 
 export type Preview = Link;
 
-/** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
+/** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
   if (!inElectron && !inFrame(l.url)) {
     openLink(l.url);
@@ -124,8 +124,8 @@ export function viewArtifact(l: Link) {
   window.dispatchEvent(new CustomEvent("taskdesk:artifact", { detail: l }));
 }
 
-/** "Open in Chrome" or "Open in the server browser" (mode.ts `linkTarget`), one key each. */
-const openIn = (tr: (key: string) => string) => (linkTarget() === "Chrome" ? tr("Open in Chrome") : tr("Open in the server browser"));
+/** "Open in your browser" or "Open in the server browser" (mode.ts `linkTarget`), one key each. */
+const openIn = (tr: (key: string) => string) => (linkTarget() === "your browser" ? tr("Open in your browser") : tr("Open in the server browser"));
 
 export function ArtifactCards({ items }: { items: Link[] }) {
   const tr = useT();
@@ -601,7 +601,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         <IconButton
           
           onClick={() => window.open(current(), "_blank")}
-          tip={tr("Open in Chrome")} label={tr("Open in Chrome")}
+          tip={tr("Open in your browser")} label={tr("Open in your browser")}
         >
           <I.external />
         </IconButton>
@@ -669,7 +669,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
           <Button variant="primary" size="sm" onClick={() => window.open(preview.url, "_blank")}>
-            {tr("Open in Chrome")}
+            {tr("Open in your browser")}
           </Button>
         </div>
       )}

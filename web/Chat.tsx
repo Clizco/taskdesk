@@ -612,7 +612,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
-  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
+  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
@@ -2435,6 +2435,36 @@ export function Chat(props: {
   }
   };
 
+  // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.
+  const laterArchive = (cls: string): ReactNode => (
+    <>
+      {task.status !== "archived" && (
+        <button
+          type="button"
+          className={cls}
+          onClick={props.onRemindCustom}
+          disabled={!canDo(task, "remind")}
+          data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
+          data-hint="later"
+          aria-label={tr("Later")}
+        >
+          <I.clock />
+        </button>
+      )}
+      <button
+        type="button"
+        className={cls}
+        onClick={props.onArchive}
+        disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
+        data-hint={task.status === "archived" ? undefined : "archive"}
+        data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
+        aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
+      >
+        <I.archive />
+      </button>
+    </>
+  );
+
   return (
     <div className="chat" {...files.dropProps}>
       {rewindAt !== null && (
@@ -2574,6 +2604,9 @@ export function Chat(props: {
               <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
             </button>
           )}
+          {/* Later and Archive stay one click away when the quick actions are hidden (a narrow header, a phone): an idle
+              task always offers Archive, whatever its last message was (docs/cards.md). */}
+          {laterArchive("icon-btn head-compact")}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
@@ -2581,30 +2614,7 @@ export function Chat(props: {
                 {tr("Next##step")} <kbd>{props.next.keys}</kbd>
               </button>
             )}
-            {task.status !== "archived" && (
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={props.onRemindCustom}
-                disabled={!canDo(task, "remind")}
-                data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
-                data-hint="later"
-                aria-label={tr("Later")}
-              >
-                <I.clock />
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={props.onArchive}
-              disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
-              data-hint={task.status === "archived" ? undefined : "archive"}
-              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
-              aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
-            >
-              <I.archive />
-            </button>
+            {laterArchive("icon-btn")}
             {props.onServerBrowser && (
               <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip={tr("Server browser · ⇧B")} aria-label={tr("Server browser")}>
                 <I.server />

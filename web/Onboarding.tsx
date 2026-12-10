@@ -22,20 +22,21 @@ import { Mascot } from './Mascot.tsx';
 import { WhereFlow, setupApp } from './TourWhere.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
+import { nameGuess } from './tourname.ts';
 import { t, useT, useTN } from './i18n.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
-type Screen = 'where' | 'install' | 'model' | 'github' | 'import' | 'computer' | 'access' | 'intro' | 'ready';
+type Screen = 'where' | 'hello' | 'install' | 'model' | 'github' | 'import' | 'computer' | 'access' | 'intro' | 'ready';
 // The first start on a computer is the AI setup only (server/onboarding.ts TOUR_STEPS): install what Taskdesk needs,
 // the model, and computer use where the Mac app can show its permissions (Mac, Electron): first the question whether
 // agents may use apps on this computer ('computer', yes recommended); only a yes shows the permissions ('access').
 const MAC: Screen[] = canAllowMac() ? ['computer', 'access'] : [];
-const FIRST_RUN: Screen[] = ['install', 'model', ...MAC];
+const FIRST_RUN: Screen[] = ['hello', 'install', 'model', ...MAC];
 /** On a server (server/onboarding.ts SERVER_STEPS): no install step (its admin installs what it needs); the model,
  *  GitHub, what the person's computer has to bring along (connectors, keys, memory, rules; this app's own screen),
  *  computer use on the person's Mac, and the three short cards. */
-const SERVER_RUN: Screen[] = ['model', 'github', 'import', ...MAC, 'intro'];
+const SERVER_RUN: Screen[] = ['hello', 'model', 'github', 'import', ...MAC, 'intro'];
 /** Every screen a first start may show, to resume on after a restart (whether it is a server is known only later). */
 const ANY_FIRST: Screen[] = [...FIRST_RUN, ...SERVER_RUN.filter((x) => !FIRST_RUN.includes(x))];
 /** The answers of the "Let agents use apps on this computer?" screen: yes first, recommended and preselected. */
@@ -55,6 +56,18 @@ const INTRO: { title: string; text: string; icon: 'plus' | 'tray' | 'phone' }[] 
   { icon: 'phone', title: 'Your phone too', text: 'The phone app shows the same tasks and cards and tells you when one needs you. The setup chat helps you pair it.' },
 ];
 const TOUR: Screen[] = [...MAC, 'intro', 'ready'];
+/** The "About you" screen ('hello') answers two of the server's steps: the name ('hello') and how Taskdesk is used ('use'). */
+const withUse = (steps: Screen[]): string[] => steps.flatMap((s) => (s === 'hello' ? ['hello', 'use'] : [s]));
+/** How the person uses Taskdesk: everyday work, software development, or both (keys 1 and 2). */
+const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string }[] = [
+  // i18n-ignore (English keys, translated where they show)
+  { id: 'everyday', key: '1', title: 'Everyday work', about: 'Research, email, documents and planning.' },
+  // i18n-ignore (English keys, translated where they show)
+  { id: 'dev', key: '2', title: 'Software development', about: 'Repositories, branches and the terminal. Turns on the developer view; Settings › Features can change it.' },
+];
+/** The macOS desktop app: the tour's "About you" step adds the login item (start at login), and macOS shows a notice. */
+const desktop = () => (window as Window & { taskdeskApp?: { startAtLogin?: () => Promise<boolean> } }).taskdeskApp;
+const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 
@@ -75,12 +88,19 @@ export function Onboarding({
   // First start in the desktop app on its own computer (not a server, not the private window): ask first where agents
   // run, so someone who just set up a server pastes its code at once instead of going through this computer's setup.
   const askWhere = firstRun && !!setupApp()?.joinServer && setup?.mode !== 'server' && !setup?.private;
-  const SCREENS = useMemo<Screen[]>(() => (askWhere ? ['where', ...STEPS] : STEPS), [askWhere, STEPS]);
+  // "About you": the name and how Taskdesk is used. Everyday work only: no GitHub screen (the setup session leaves it for later).
+  const [who, setWho] = useState<string | null>(null);
+  const [uses, setUses] = useState<{ everyday: boolean; dev: boolean }>({ everyday: false, dev: false });
+  const everydayOnly = uses.everyday && !uses.dev;
+  const SCREENS = useMemo<Screen[]>(() => {
+    const list = everydayOnly ? STEPS.filter((s) => s !== 'github') : STEPS;
+    return askWhere ? ['where', ...list] : list;
+  }, [askWhere, STEPS, everydayOnly]);
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
   // The import screen is only known once the setup info is in, so resume against the list that has it.
   const store = typeof localStorage === 'undefined' ? null : localStorage;
   // The desktop app's first start opens on the 'where' question, unless a restart resumes a later screen.
-  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...ANY_FIRST] : ANY_FIRST, store, ['where']) : SCREENS[0]));
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...ANY_FIRST] : ANY_FIRST, store, ['where']) : (askWhere ? 'where' : STEPS[0])));
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
@@ -163,6 +183,7 @@ export function Onboarding({
     (then: TourEnd) => {
       // Instant: the tour ends at once; the settings save in the background.
       forgetScreen(store);
+      if (firstRun) void desktop()?.startAtLogin?.().catch(() => {});
       onFinish(then);
       void api.saveSettings({ onboarded: true }).catch(() => {});
       // The server's tour ends too; the app starts the setup task itself (onFinish), so the server starts none.
@@ -192,12 +213,21 @@ export function Onboarding({
     setScreen(SCREENS[to]);
   }, [SCREENS, screen, end, cu]);
   const next = useCallback(() => {
+    if (screen === 'hello') {
+      const name = (who ?? nameGuess(setup?.name)).trim();
+      if (name) record('hello', 'done', name);
+      else record('hello', 'skip');
+      // 'use' is the server's own step on this screen (no screen of its own here).
+      if (firstRun && remote.current !== false) void api.onboardingStep('use', uses.everyday || uses.dev ? 'done' : 'skip', uses.everyday || uses.dev ? uses : undefined).catch(() => {});
+      void desktop()?.startAtLogin?.().catch(() => {});
+      return go();
+    }
     if (screen === 'install' && installReady) record('install', 'done');
     else if (screen === 'model' && ready) record('model', 'done');
     else if (screen === 'github') record('github', ghLogin ? 'done' : 'skip');
     else if (screen === 'access' || screen === 'intro') record(screen, 'done');
     go();
-  }, [screen, installReady, ready, ghLogin, record, go]);
+  }, [screen, installReady, ready, ghLogin, record, go, who, setup?.name, uses, firstRun]);
   // Skip on every screen: nothing of the screen is saved; the server marks it skipped (model: Later on the checklist).
   const skip = useCallback(() => {
     record(screen, 'skip');
@@ -255,7 +285,7 @@ export function Onboarding({
       else if (!st.steps.some((x) => x.state === 'open')) endRef.current();
     };
     api
-      .onboardingSteps(STEPS)
+      .onboardingSteps(withUse(STEPS))
       .then((st) => {
         remote.current = true;
         if (!gone) apply(st, true);
@@ -313,6 +343,14 @@ export function Onboarding({
       if (screen === 'where') return;
       // The GitHub sign-in's terminal has the keys while it is open.
       if (screen === 'github' && ghKeys) return;
+      if (screen === 'hello' && !isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const u = USES.find((x) => x.key === e.key);
+        if (u) {
+          e.preventDefault();
+          setUses((v) => ({ ...v, [u.id]: !v[u.id] }));
+          return;
+        }
+      }
       if (screen === 'computer' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const c = COMPUTER.find((x) => x.key === e.key);
         if (c) {
@@ -372,10 +410,10 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server]);
+  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server, setUses]);
 
   const first = (setup?.name || '').split(/\s+/)[0];
-  const mascotLine = sayFor(screen, { installReady, ready, first });
+  const mascotLine = sayFor(screen, { installReady, ready, first, afterWhere: askWhere });
 
   return (
     <div className="tour">
@@ -398,6 +436,28 @@ export function Onboarding({
       <div className="tour-body" key={screen}>
         {screen === 'where' && setup && <WhereFlow onHere={here} warn={warn} setWarn={setWarn} />}
 
+        {screen === 'hello' && (
+          <section className="tour-card">
+            <Mascot say={mascotLine} />
+            <p className="tour-eyebrow">{tr('About you')}</p>
+            <h1>{tr('Hi! What should your agents call you?')}</h1>
+            <label className="tour-field">
+              <span>{tr('Your first name')}</span>
+              <input autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} aria-label={tr('Your first name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
+            </label>
+            <p className="tour-lede">{tr('And what will you use Taskdesk for? Pick one or both; the setup then suggests what fits.')}</p>
+            <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
+              {USES.map((u) => (
+                <TourChoice key={u.id} on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
+                  {tr(u.about)}
+                </TourChoice>
+              ))}
+            </div>
+            {onMac && inElectron && <p className="tour-note">{tr('When you continue, macOS shows a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
+            <Footer onNext={next} onBack={askWhere ? back : undefined} />
+          </section>
+        )}
+
         {/* Only once the setup info is in: on a server the install step goes away (no flash, no /api/install call). */}
         {screen === 'install' && setup && setup.mode !== 'server' && (
           <section className="tour-card">
@@ -411,16 +471,12 @@ export function Onboarding({
             </p>
             <InstallList onStatus={setInst} enterStarts />
             {installReady ? (
-              <Footer onNext={next} onBack={askWhere ? back : undefined} />
+              <Footer onNext={next} onBack={back} />
             ) : (
               <div className="tour-foot">
-                {askWhere ? (
-                  <Button variant="ghost" kbd="←" onClick={back}>
-                    {tr('Back')}
-                  </Button>
-                ) : (
-                  <span />
-                )}
+                <Button variant="ghost" kbd="←" onClick={back}>
+                  {tr('Back')}
+                </Button>
                 <Button variant="ghost" kbd="S" onClick={skip} tip={tr('Skip: install later; the model step offers Claude Code alone (S)')}>
                   {tr('Skip')}
                 </Button>
@@ -583,10 +639,13 @@ export function Onboarding({
 
 
 /** The mascot's line on each screen: a friendly nudge, never something the screen does not say itself. */
-function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string }): string {
+function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string; afterWhere?: boolean }): string {
   switch (screen) {
     case 'where':
       return t('Hi! I’ll walk you through. First: where should your agents live?');
+    case 'hello':
+      // After the 'where' screen the greeting has been said already.
+      return s.afterWhere ? t('Now a little about you.') : t('Hi! First, a little about you.');
     case 'github':
       return t('Optional: GitHub lets agents file issues and code for you.');
     case 'intro':

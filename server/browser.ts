@@ -49,7 +49,11 @@ const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk
 // ---------------------------------------------------------------------------------------------------------------
 // Chrome
 
-/** Google Chrome stable first, then Chromium, then Playwright's Chromium (arm64 has no Google Chrome for Linux). */
+/**
+ * Google Chrome stable first, then Chromium, then Playwright's Chromium (arm64 has no Google Chrome for Linux).
+ * Chrome on purpose: the server browser is driven over the Chrome DevTools Protocol (cdpmux.ts), which only
+ * Chromium-based browsers speak. It is the agents' browser, never what opens a link for the person.
+ */
 export function findChrome(home = os.homedir()): string | null {
   const env = process.env.TASKDESK_BROWSER_BIN;
   if (env) return fs.existsSync(env) ? env : null;

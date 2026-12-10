@@ -103,6 +103,21 @@ export function trunkHealthOf(runs, jobsOf) {
   return { state: 'unknown' };
 }
 
+/** A run's jobs through a cache: kept per run and attempt once its core jobs decided, read again (fetch) while a core
+ * job still runs. */
+export function jobsReader(cache, fetch, max = 60) {
+  return (r) => {
+    const key = `${r.id}:${r.run_attempt}`;
+    if (cache.has(key)) return cache.get(key);
+    const jobs = fetch(r);
+    if (runVerdict(jobs).state !== 'running') {
+      cache.set(key, jobs);
+      while (cache.size > max) cache.delete(cache.keys().next().value);
+    }
+    return jobs;
+  };
+}
+
 /** The queue's order: `queue:hotfix` first, then by the time the label was added. */
 export function order(prs) {
   return [...prs].sort((a, b) => (a.hotfix !== b.hotfix ? (a.hotfix ? -1 : 1) : (a.queuedAt || '').localeCompare(b.queuedAt || '')));
@@ -205,18 +220,13 @@ function shapePr(pr) {
   };
 }
 
-// REST budget: one runs list per pass; a run's jobs are read again only when the run changed (updated_at, attempt).
+// REST budget: one runs list per pass; a run's jobs are kept once its core jobs decided (green, red or nothing to say)
+// and read again while they still run. Not keyed on the run's updated_at: a run whose macOS jobs wait for a runner
+// stays "queued" with an unchanged updated_at while its core jobs finish, so that key kept the jobs from before.
 const jobCache = new Map();
 function trunkHealth() {
   const runs = api(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?branch=${TRUNK}&event=push&per_page=15`).workflow_runs;
-  return trunkHealthOf(runs, (r) => {
-    const key = `${r.id}:${r.run_attempt}:${r.updated_at}`;
-    if (!jobCache.has(key)) {
-      jobCache.set(key, api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs);
-      while (jobCache.size > 60) jobCache.delete(jobCache.keys().next().value);
-    }
-    return jobCache.get(key);
-  });
+  return trunkHealthOf(runs, jobsReader(jobCache, (r) => api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs));
 }
 
 // Files the PR changes, and whether the trunk changed any of them since the PR branched off (then the PR gets

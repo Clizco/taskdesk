@@ -61,9 +61,9 @@ const NOTES = {
   hostinger: 'Sets up a VPS you already bought. Buying stays in hPanel.',
 };
 
-/** Shown on the picker but not pickable yet. TODO: Taskdesk hosting (a server Taskdesk runs for you, a future plan):
+/** Shown on the picker but not pickable yet. TODO: Taskdesk Cloud (a server Taskdesk runs for you, a future plan):
  *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
-const SOON = [{ id: 'taskdesk', name: 'Taskdesk hosting', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
+const SOON = [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
 
 /** A preset from the app (`openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
  *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */

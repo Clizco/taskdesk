@@ -15,9 +15,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Runs only on master and by hand: a group per run, so no run ever waits behind or is replaced by another one; every
-  # run finishes (scripts/merge-queue/README.md).
-  group: ios-${{ github.run_id }}
+  # Runs only on master and by hand: at most one running and one waiting (the newest commit) per branch. A started run
+  # always finishes; a waiting run of an older commit drops out, since the newer run checks its code too. A run takes a
+  # macOS runner for about 40 min, and there are 5 for the whole organization (scripts/merge-queue/README.md).
+  group: ios-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

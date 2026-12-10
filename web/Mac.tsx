@@ -329,7 +329,7 @@ function MacLogins() {
     ? `${tr("Unlock on {host} approves logins on request · key {code}", { host: p.mac.host, code: p.mac.code })}${missing.length ? ` · ${tr("not yet for {names} (run the setup again)", { names: missing.map((v) => v.name).join(", ") })}` : ""}`
     : p.macToAdd
       ? tr("Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face")
-      : tr("Turn on Computer guard in the phone app (Settings › Your computer): then approving on this computer works too");
+      : tr("Link the phone app with this computer (Settings › Your computer): then approving on this computer works too");
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
@@ -553,7 +553,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
   };
   const tip = !guard
     ? tr("Its state shows when the computer is connected")
-    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, sessions and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Turn on Computer guard")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
+    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, sessions and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Link with your computer")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>

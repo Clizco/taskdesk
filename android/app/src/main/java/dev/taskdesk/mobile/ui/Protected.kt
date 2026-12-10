@@ -619,7 +619,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         if (on) OutlinedButton(onClick = { vm.unpair(g, keep = false) }, enabled = busy == null && g.connected) { Text(tr("Turn Computer guard off"), color = p.danger) }
                     } else {
                         Button(onClick = vm::pair, enabled = busy == null && g.connected, modifier = Modifier.fillMaxWidth()) {
-                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Turn on Computer guard"))
+                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Link with your computer"))
                         }
                         if (!g.connected) Text(tr("Your computer must be online for this."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
@@ -656,8 +656,8 @@ private fun guardFooter(g: VaultMac, here: Boolean, on: Boolean, window: Int): S
     if (on && here) return if (window == 0) tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your fingerprint or face, one for every step. The computer checks it itself, so a hacked server cannot get past it.") + " " + set
     else tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your fingerprint or face. One approval opens it for all tasks for {time}; then it asks again. The computer checks the signature and the time itself.", "time" to Signed.windowText(window)) + " " + set
     if (on) return tr("On: your computer runs nothing for the server without your approval there. With “Approve on this phone too” you approve here as well, and website logins on request on the computer.") + " " + set
-    if (here) return tr("Off: the server may use your computer without asking. This phone approves again once the guard is on.") + " " + set
-    return (if (g.connected) tr("Off: the server may use your computer without asking. Turn it on to approve your computer's requests here, and website logins on request on the computer.") else tr("Your computer is not connected to Taskdesk right now.")) + " " + set
+    if (here) return tr("Off: the server may use your computer without asking. Linked: you share your vaults, and once the guard is on this phone approves the computer's requests too.") + " " + set
+    return (if (g.connected) tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here.") else tr("Your computer is not connected to Taskdesk right now.")) + " " + set
 }
 
 @Composable

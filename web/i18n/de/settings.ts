@@ -205,7 +205,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Open link": "Link öffnen",
   "Server browser": "Server-Browser",
   "The server’s sign-ins, what the agent sees": "Die Anmeldungen des Servers, was der Agent sieht",
-  "Chrome on this device": "Chrome auf diesem Gerät",
+  "Your browser on this device": "Dein Browser auf diesem Gerät",
   "A new tab with your own sign-ins": "Ein neuer Tab mit deinen eigenen Anmeldungen",
   "Remember": "Merken",
   "R switches": "R wechselt",

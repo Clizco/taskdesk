@@ -114,6 +114,12 @@ jobs:
     needs: changes
     # Only on master, after the merge, like the desktop jobs: macOS runners are few and PRs wait only for the core.
     if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-swift-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -134,6 +140,12 @@ jobs:
     name: Desktop app (Windows)
     needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-windows-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     steps:
@@ -214,6 +226,12 @@ jobs:
     name: Desktop app (Mac) Cua Driver
     needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-mac-${{ github.ref }}
+      cancel-in-progress: false
     # GitHub's own macOS runner (free for a public repository): its account is an admin, as on a person's Mac, so the
     # install into /Applications runs for real.
     runs-on: macos-latest
@@ -242,6 +260,12 @@ jobs:
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-linux-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 30
     strategy:

@@ -188,11 +188,12 @@ Answer cards are gone):
   own: the text waits as a reply;
 - Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
   it was); the reply box sends `continue`;
-- a turn that ends with plain text and shows no card (no question, done card or proposal on the screen; the task waits
-  as a reply, or for a card that is not shown) gets a small Archive under that text (web `replyArchiveOf` in `dock.ts`,
-  iPhone `replyArchive`): such chats often just end there, and a task under Needs you is never a dead end. E archives too.
-  A reply whose text asks the person something (a "?" outside code and links: "Should I merge it?") gets none: the
-  chat does not end there.
+- whenever the agent is idle (the task waits for the person, whatever its last turn was: a reply, also one that asks
+  something like "Which demo do you mean?", a stop, an error, a card that is not shown) and no card is open, the agent's
+  last text gets a small Archive under it (web `replyArchiveOf` in `dock.ts`, iPhone `replyArchive`, Android
+  `Cards.replyArchive`): such chats often just end there, and the person can always end a task in one click. An open
+  question card keeps the place to itself. E archives too, and the header's Archive is always there (web: in the quick
+  actions, or as its own icon with Later when the header is narrow or on a phone, `head-compact`).
 - a question in the reply box (`continue`, with a "?") that the agent only answers: the task goes back to its done card
   and the service stamps the message `asks`, so every client keeps the done card open under the answer (like Explain).
 

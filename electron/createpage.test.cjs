@@ -31,10 +31,10 @@ test('the token is read from the field and the field emptied, never through an a
   assert.ok(!/go\('token\?/.test(page));
 });
 
-test('Taskdesk hosting shows as coming soon: no click, no number key', () => {
-  const page = html(createPage({ step: 'provider', providers: [{ id: 'hetzner', name: 'Hetzner Cloud', note: '', kind: 'create' }], soon: [{ id: 'taskdesk', name: 'Taskdesk hosting', note: 'Coming soon' }], provider: 'hetzner' }));
+test('Taskdesk Cloud shows as coming soon: no click, no number key', () => {
+  const page = html(createPage({ step: 'provider', providers: [{ id: 'hetzner', name: 'Hetzner Cloud', note: '', kind: 'create' }], soon: [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon' }], provider: 'hetzner' }));
   assert.ok(page.includes("'Coming soon', null, true"));
-  assert.ok(page.includes('Taskdesk hosting'));
+  assert.ok(page.includes('Taskdesk Cloud'));
 });
 
 test('one click per Create; Forget it asks twice; a failed hand-over shows its error, not done', () => {

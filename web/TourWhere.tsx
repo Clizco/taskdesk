@@ -265,7 +265,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
             <TourChoice on k="1" title={tr('Self-hosted')} icon={<I.server />} onPick={pickServer}>
               {tr('Your own small server at a provider you pick. We guide every step.')}
               <span className="tw-facts">
-                <span>{tr('About 10 minutes')}</span>
+                <span>{tr('About 15 minutes')}</span>
                 <span>{tr('You pay the provider directly')}</span>
                 <span>{tr('Your data on your own server')}</span>
               </span>

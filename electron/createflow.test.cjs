@@ -191,7 +191,7 @@ test('a preset from the app: the provider opens at its token step, the size is p
   flow.leave();
   flow.start();
   assert.equal(last().step, 'provider');
-  assert.equal(last().soon[0].name, 'Taskdesk hosting');
+  assert.equal(last().soon[0].name, 'Taskdesk Cloud');
 });
 
 // ---------- one server per Create (PR #650 review: overlapping Creates made two billable servers) ----------

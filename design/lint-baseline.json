@@ -66,8 +66,8 @@
     "dialog-raw": 1
   },
   "web/Chat.tsx": {
-    "btn-class": 16,
-    "button-raw": 42,
+    "btn-class": 14,
+    "button-raw": 44,
     "dialog-raw": 1,
     "menu-raw": 3,
     "part-class": 1,
@@ -361,7 +361,7 @@
     "font-size-raw": 23,
     "radius-raw": 129,
     "selector-dup": 11,
-    "styles-rule": 2664,
+    "styles-rule": 2665,
     "z-index-raw": 36
   }
 }

@@ -1,6 +1,11 @@
 // The Inbox (server/inbox.ts, docs/inbox.md). The person's page and the conversations' sessions use the same calls; the
 // channels are read in code (server/inboxsync.ts).
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
+//   GET    /api/inbox/search?q=                the Inbox's search (docs/inbox.md "Search"): { local: ids of known threads that match
+//                                              (whole threads), remote: the mailbox's own search per Gmail / Slack channel
+//                                              ({source, ext, subject, from, at, snippet, url, known?}), errors } (read only)
+//   POST   /api/inbox/open                     { source, ext } a search result: the known thread, else the Gmail thread read
+//                                              and added (Archive unless it is in the Gmail inbox; no session starts)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
@@ -16,6 +21,8 @@
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
 //   POST   /api/inbox/threads/:id/gmail        { op: star|unstar|trash|untrash|labels, add?, remove? } the person's own, in Gmail
 //   GET    /api/inbox/threads/:id/labels       the channel's Gmail labels (?fresh=1)
+//   POST   /api/inbox/threads/:id/slack        { op: react, ts, name, on } the person's own reaction in Slack (403 for agents)
+//   GET    /api/inbox/threads/:id/slack        the Slack conversation as it looks (names, avatars via the image proxy, files, reactions, emoji)
 //   GET    /api/inbox/threads/:id/mail         the mail as it looks (HTML with proxied images, recipients, files, labels)
 //   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
@@ -25,11 +32,13 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { gmailInCode, gmailLabels, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
+import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { send, stop } from '../runner.ts';
-import { imageLinks } from '../mailimg.ts';
+import { imageLinks, imagePath } from '../mailimg.ts';
+import { slackForView } from '../slackview.ts';
 import { userName } from '../settings.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import os from 'node:os';
@@ -153,6 +162,63 @@ export function sendNote(t: InboxThread, s: InboxSource, name: string): string {
   ].join('\n');
 }
 
+// ---- Search (docs/inbox.md "Search") ----
+
+export type RemoteHit = { source: string; ext: string; subject: string; from: string; at: number; snippet: string; url: string; count?: number; unread?: boolean; starred?: boolean; inbox?: boolean; known?: string };
+
+/** The Inbox's search: the known threads that match (whole threads: the page itself only has each one's newest
+ *  message), and each Gmail and Slack channel's own search of the whole mailbox; a hit the Inbox has names its thread
+ *  (`known`), so the page shows it once. Read only. */
+export async function search(person: string | null, q: string): Promise<{ q: string; local: string[]; remote: RemoteHit[]; errors: { source: string; error: string }[] }> {
+  q = q.trim().slice(0, 500);
+  const d = readInbox(person);
+  if (!q) return { q, local: [], remote: [], errors: [] };
+  const local = searchThreads(d.threads, parseSearch(q), Date.now()).slice(0, 200).map((t) => t.id);
+  const byExt = new Map(d.threads.map((t) => [`${t.source}|${t.ext}`, t.id]));
+  const errors: { source: string; error: string }[] = [];
+  const remote = (
+    await Promise.all(
+      d.sources
+        .filter((s) => sendsInCode(s))
+        .map(async (s) => {
+          const sq = s.channel === 'slack' ? slackQuery(q) : gmailQuery(q);
+          if (!sq) return [];
+          const r = await searchInCode(person, s, sq);
+          if (!r.ok) {
+            errors.push({ source: s.id, error: r.error ?? 'failed' });
+            return [];
+          }
+          return (r.hits ?? []).map((h): RemoteHit => {
+            const known = byExt.get(`${s.id}|${h.ext}`);
+            return { ...h, source: s.id, ...(known ? { known } : {}) };
+          });
+        }),
+    )
+  )
+    .flat()
+    .sort((a, b) => b.at - a.at);
+  return { q, local, remote, errors };
+}
+
+/** A search result the person opens: the thread the Inbox has, else (Gmail) the thread read whole and added. It was
+ *  found outside the Inbox, so it goes to the Archive unless Gmail has it in the inbox; no session starts for it. */
+export async function openResult(person: string | null, body: Record<string, unknown>): Promise<{ thread: InboxThread } | { status: number; error: string }> {
+  const sourceId = typeof body.source === 'string' ? body.source : '';
+  const ext = typeof body.ext === 'string' ? body.ext.slice(0, 400) : '';
+  const d = readInbox(person);
+  const s = d.sources.find((x) => x.id === sourceId);
+  if (!s || !ext) return { status: 404, error: 'No such channel or conversation' };
+  const have = d.threads.find((t) => t.source === s.id && t.ext === ext);
+  if (have) return { thread: have };
+  if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, error: 'Only mail read through a Gmail connector opens here; open it in the channel itself.' };
+  const r = await fetchInCode(person, s, ext);
+  if (!r.ok || !r.thread) return { status: 400, error: r.error ?? 'Could not read the mail thread' };
+  const t = r.thread;
+  const { incoming: _incoming, ...up } = upsertThread(person, { source: s.id, ext: t.ext, subject: t.subject, url: t.url, people: t.people, messages: t.messages, state: t.inbox ? (t.auto ? 'fyi' : t.mine ? 'handled' : 'needs') : 'done' });
+  const thread = t.unread ? up : updateThread(person, up.id, { unread: false }, 'person');
+  return { thread };
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -172,6 +238,11 @@ export function register(router: Router) {
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
         // The person or any of their agents (the person's choice: agents do everything a person can).
         return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
+      }
+      if (parts[2] === 'search' && parts.length === 3 && method === 'GET') return json(res, 200, await search(person, url.searchParams.get('q') ?? ''));
+      if (parts[2] === 'open' && parts.length === 3 && method === 'POST') {
+        const r = await openResult(person, await readBody(req));
+        return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, brief(r.thread));
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
@@ -223,6 +294,26 @@ export function register(router: Router) {
           const mail = await readMailInCode(person, t, src);
           // Remote images load through Taskdesk (mailimg.ts): each address of the mail signed for this person.
           return json(res, 200, mail.ok && mail.messages ? { ...mail, messages: mail.messages.map((m) => (m.html ? { ...m, images: imageLinks(person, m.html) } : m)) } : mail);
+        }
+        // The Slack conversation as it looks, read from Slack when the person opens the thread.
+        if (parts[4] === 'slack' && parts.length === 5 && method === 'GET') {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          // Avatars and custom emoji are public addresses: they load through the image proxy, signed for this person.
+          return json(res, 200, slackForView(await readSlackInCode(person, t, src, url.searchParams.get('fresh') === '1'), (a) => imagePath(person, a)));
+        }
+        // A reaction in Slack itself (the person's own click; never an agent's), on a message of this conversation.
+        if (parts[4] === 'slack' && parts.length === 5 && method === 'POST') {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          if (by === 'agent') return json(res, 403, { error: 'Only the person reacts in Slack.' });
+          const body = await readBody(req);
+          if (body.op !== 'react' || typeof body.ts !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'Unknown action' });
+          if (!t.messages.some((m) => m.id === body.ts)) return json(res, 400, { error: 'Not a message of this conversation' });
+          const r = await slackReactInCode(person, t, src, body.ts, body.name, body.on !== false);
+          return r.ok ? json(res, 200, { ok: true }) : json(res, 400, { error: r.error ?? 'Slack did not take it' });
         }
         // Star, trash and labels in Gmail itself (the person's own click; never an agent's).
         if ((parts[4] === 'gmail' && method === 'POST') || (parts[4] === 'labels' && method === 'GET')) {

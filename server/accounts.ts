@@ -463,6 +463,8 @@ export function activeAccount(): { email: string; org: string; plan: string } | 
   return cliLogin() ?? (idx.active ? { email: idx.active, org: '', plan: '' } : null);
 }
 
+// Chrome on purpose: Claude in Chrome is a Chrome extension, and an account switch also switches its login in Chrome's
+// profiles (kit/lib/chrome.mjs). Without Chrome there is nothing to switch and these lists are empty.
 const CHROME_DIR = path.join(os.homedir(), 'Library/Application Support/Google/Chrome');
 const CLAUDE_EXTENSION = 'fcoeoabgfenejglbffodgkkbkcdhcgfn';
 

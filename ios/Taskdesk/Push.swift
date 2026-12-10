@@ -272,10 +272,24 @@ extension Push: UNUserNotificationCenterDelegate {
         return [.banner, .list, .sound]
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    /// The completion-handler form on purpose, not `async`: iOS calls the completion of the `async` form on the thread
+    /// where it returns, which for a nonisolated method is a background thread, and UIKit's snapshot update after a tap
+    /// then asserts there and the app crashes (TestFlight crash in `userNotificationCenter(_:didReceive:)`). The work
+    /// runs as before; the completion goes back to the main thread.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = PushSeal.opened(response.notification.request.content.userInfo)
-        if response.actionIdentifier != UNNotificationDefaultActionIdentifier && response.actionIdentifier != UNNotificationDismissActionIdentifier {
-            await Push.perform(response.actionIdentifier, info: info, text: (response as? UNTextInputNotificationResponse)?.userText)
+        let action = response.actionIdentifier
+        let text = (response as? UNTextInputNotificationResponse)?.userText
+        Task {
+            await Push.handleTap(action: action, info: info, text: text)
+            await MainActor.run { completionHandler() }
+        }
+    }
+
+    /// What a tap on a notification (or one of its buttons) does.
+    private nonisolated static func handleTap(action: String, info: [AnyHashable: Any], text: String?) async {
+        if action != UNNotificationDefaultActionIdentifier && action != UNNotificationDismissActionIdentifier {
+            await Push.perform(action, info: info, text: text)
             return
         }
         // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
@@ -306,6 +320,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Location sharing in the background: iOS starts the app again for a significant change; monitoring must
         // start again at once for the event to arrive (LocationShare.swift).
         LocationShare.shared.launched()
+        BackgroundRefresh.register()
         return true
     }
 
@@ -313,13 +328,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task { @MainActor in Push.shared.didRegister(deviceToken) }
     }
 
-    /// A silent push (server push.ts retractTask): a task no longer waits, so its notification goes and the badge is set.
+    /// A push that wakes the app (server push.ts): a silent one (retractTask: a task no longer waits, so its
+    /// notification goes and the badge is set) or a notification with content-available. Either way the app loads
+    /// the newest list in the background (Store.backgroundRefresh), so it opens on a current list.
     func application(_ application: UIApplication, didReceiveRemoteNotification sealedInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         let userInfo = PushSeal.opened(sealedInfo) // through the push relay: sealed (PushSeal.swift)
-        guard let ids = userInfo["clear"] as? [String] else { return .noData }
-        await Push.clear(ids)
-        if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
-        return .newData
+        if let ids = userInfo["clear"] as? [String] {
+            await Push.clear(ids)
+            if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
+        }
+        let loaded = await Task { @MainActor in await (Store.live ?? Store()).backgroundRefresh() }.value
+        return loaded ? .newData : (userInfo["clear"] != nil ? .newData : .noData)
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {

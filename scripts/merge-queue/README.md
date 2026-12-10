@@ -21,6 +21,13 @@ The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and 
 - **Not handled**: PRs from forks and PRs whose head is `master`; merge those by hand.
 - **Status**: one GitHub issue labelled `merge-queue-status` ("Merge queue") shows what the bot holds and why, and each queued PR's step. `node scripts/merge-queue/merge-queue.mjs status` (read-only) and `inspect <n>` show the same from any checkout with a `gh` login.
 
+## Runs on master
+
+Every run that started finishes. The core CI (`ci.yml`'s core jobs, the scans, Android, the design audit) runs once
+per commit. The macOS and long jobs (iOS, the desktop app jobs, the Swift helpers) keep at most one running and one
+waiting run per branch: a waiting run of an older commit drops out when a newer one queues, since the newer run checks
+its code too. GitHub gives the whole organization 5 macOS runners at a time; one per commit piled up for hours.
+
 ## Emergency
 
 Only in an emergency (a broken `master` that blocks everyone, a run that would ship something harmful) may an agent cancel running runs: label the fix `queue:hotfix` and cancel with `TASKDESK_EMERGENCY=1 gh run cancel <id>  # <the reason>`. Otherwise every run finishes.
