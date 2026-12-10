@@ -128,3 +128,15 @@ test('done ones go last in a group, last done first', async () => {
   ];
   assert.equal([...xs].sort(doneLast(os('priority'))).map((x) => x.n).join(''), 'yzx');
 });
+
+test('the shared Display cases (web/issues.cases.json, also run by the phone apps)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8'));
+  for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter(o.order, o.dir)).map((x: { n: string }) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
+  const cmp = orderSorter(c.groupingOrder);
+  for (const g of c.grouping) assert.deepEqual(keyed(groupIssues(c.rows, g.by, c.ctx, cmp, !!g.empty)), g.expect, g.by);
+  assert.equal(cleanGroupBy(null, 'list'), c.defaults.list);
+  assert.equal(cleanGroupBy(null, 'board'), c.defaults.board);
+  assert.equal(groupingsFor('board').some((x) => x.id === 'none'), c.defaults.boardHasNone);
+  for (const r of c.recent.cases) assert.equal(recentEnough({ status: r.status, doneAt: c.recent.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }, c.recent.now), r.shown, JSON.stringify(r));
+});

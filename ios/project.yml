@@ -215,6 +215,8 @@ targets:
         buildPhase: resources
       - path: ../web/ui/parts.cases.json  # Notice, Chip, Dot and Progress, the same spec as web/ui/parts.test.ts
         buildPhase: resources
+      - path: ../web/issues.cases.json  # the To-dos Display rules, the same cases as web/issues.test.ts
+        buildPhase: resources
       - path: ../web/cardfold.cases.json  # the open card's fold, the same cases as web/dock.test.ts
         buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)

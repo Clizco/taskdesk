@@ -364,5 +364,18 @@
   "Updated": "Geändert",
   "Group the to-dos": "To-dos gruppieren",
   "By due date": "Nach Fälligkeit",
-  "By priority": "Nach Priorität"
+  "By priority": "Nach Priorität",
+  "Display": "Anzeige",
+  "Grouping": "Gruppierung",
+  "Columns": "Spalten",
+  "Ascending": "Aufsteigend",
+  "Descending": "Absteigend",
+  "Reset to default": "Auf Standard zurücksetzen",
+  "Nothing here.": "Hier ist nichts.",
+  "No group": "Ohne Gruppe",
+  "No label": "Ohne Label",
+  "Label": "Label",
+  "No grouping": "Ohne Gruppierung",
+  "Last updated": "Zuletzt geändert",
+  "Last created": "Zuletzt erstellt"
 }
