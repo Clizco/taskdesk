@@ -56,3 +56,54 @@ img.sl-av { object-fit: cover; border-radius: var(--radius-sm); background: var(
 .sl-preview { padding: 6px 10px; border-left: 3px solid var(--line-soft); display: grid; gap: 2px; }
 .sl-preview .sl-text { font-size: var(--fs-md); }
 .sl-broadcast { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; width: fit-content; }
+
+/* While the first read of a conversation's Slack look runs (slackcache.ts): quiet placeholder rows in its place,
+   so the plain text does not show first and then jump. */
+.sl-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 8px 0 16px;
+}
+.sl-wait-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sl-wait-av {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  flex: none;
+}
+.sl-wait-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  padding-top: 4px;
+}
+.sl-wait-lines span {
+  height: 10px;
+  border-radius: var(--radius-xs);
+  width: 30%;
+}
+.sl-wait-lines span + span {
+  width: 75%;
+}
+.sl-wait-av,
+.sl-wait-lines span {
+  background: var(--surface-hover);
+  animation: sl-wait 1.2s ease-in-out infinite alternate;
+}
+@keyframes sl-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-wait-av,
+  .sl-wait-lines span {
+    animation: none;
+  }
+}

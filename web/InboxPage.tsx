@@ -42,6 +42,10 @@ import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
 import { SlackMessage, SlackPlace, useSlackEmoji } from "./SlackBody.tsx";
+import { cachedSlack, loadSlack, patchSlack, prefetchSlack, viewKey } from "./slackcache.ts";
+
+/** How long a conversation waits for the first read of its Slack look before it shows the plain text. */
+const SLACK_WAIT_MS = 4000;
 import { SlackCompose } from "./SlackCompose.tsx";
 import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
@@ -342,6 +346,15 @@ export function InboxList(props: {
   // Keys and the cursor skip rows on their way out.
   const live = useMemo(() => list.filter((t) => !leaving.has(t.id)), [list, leaving]);
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
+  // The Slack conversations at the top of the list read ahead (a moment after the list settles), so the one opened
+  // next shows in its Slack look at once; a row under the mouse too.
+  const isSlackT = useCallback((t: InboxThread) => !!byId.get(t.source)?.connector && byId.get(t.source)?.channel === "slack", [byId]);
+  useEffect(() => {
+    const top = shownAll.slice(0, 12).filter(isSlackT);
+    if (!top.length) return;
+    const timer = window.setTimeout(() => prefetchSlack(top, 4), 800);
+    return () => window.clearTimeout(timer);
+  }, [shownAll, isSlackT]);
   const cur = live.find((t) => t.id === cursor) ?? live[0];
 
   const away = useCallback(
@@ -559,7 +572,7 @@ export function InboxList(props: {
     return (
       <div key={t.id} className={`ib-row-wrap ${o.leaving ? "leaving" : ""}`}>
         {o.head && <div className="ib-group">{o.head}</div>}
-        <div role="option" data-key={t.id} aria-selected={o.sel} className={`ib-row ${o.sel ? "sel" : ""} ${t.unread ? "unread" : ""}`} onClick={() => (o.rowView === "search" && (keptScur = t.id), props.onOpen(t.id))} onMouseMove={() => !o.sel && o.hover()}>
+        <div role="option" data-key={t.id} aria-selected={o.sel} className={`ib-row ${o.sel ? "sel" : ""} ${t.unread ? "unread" : ""}`} onClick={() => (o.rowView === "search" && (keptScur = t.id), props.onOpen(t.id))} onMouseMove={() => !o.sel && o.hover()} onMouseEnter={() => isSlackT(t) && prefetchSlack([t], 1)}>
           <SrcBadge s={s} small />
           <span className="ib-who">
             <Hi text={who(t)} marks={m} />
@@ -1148,7 +1161,10 @@ export function InboxThreadPane(props: {
   // Mail as it looks (HTML, recipients, attachments), read from Gmail when the thread opens; null until then.
   const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
   // A Slack conversation as it looks in Slack (SlackBody.tsx), read when it opens.
-  const [slack, setSlack] = useState<SlackView | null>(null);
+  const [slack, setSlack] = useState<SlackView | null>(() => cachedSlack(props.id)?.view ?? null);
+  // The first read of its Slack view is under way: the conversation waits for it (briefly) instead of showing the
+  // plain text first and then jumping to the Slack look.
+  const [slackWait, setSlackWait] = useState(() => !cachedSlack(props.id));
   // Slack's compose: "also send to the channel", and the workspace's people a send turns @Names into mentions with.
   const [broadcast, setBroadcast] = useState(false);
   const slackMembers = useRef<Member[]>([]);
@@ -1180,7 +1196,8 @@ export function InboxThreadPane(props: {
     setOpened(new Set());
     setUnfold(false);
     setMail(null);
-    setSlack(null);
+    setSlack(cachedSlack(id)?.view ?? null);
+    setSlackWait(!cachedSlack(id));
     setBroadcast(false);
     setLabels(null);
     setLabeling(false);
@@ -1213,20 +1230,45 @@ export function InboxThreadPane(props: {
     (ts: string, name: string, on: boolean) => {
       const me = slack?.me;
       if (!me) return;
-      const apply = (v: boolean) => setSlack((sv) => (sv ? { ...sv, messages: sv.messages?.map((x) => (x.id === ts ? { ...x, reactions: toggleReaction(x.reactions, name, me, v) } : x)) } : sv));
+      const change = (v: boolean) => (sv: SlackView) => ({ ...sv, messages: sv.messages?.map((x) => (x.id === ts ? { ...x, reactions: toggleReaction(x.reactions, name, me, v) } : x)) });
+      const apply = (v: boolean) => (patchSlack(id, change(v)), setSlack((sv) => (sv ? change(v)(sv) : sv)));
       apply(on);
       undoable(on ? tr("Reacted with :{name}: in Slack", { name }) : tr("Took back :{name}: in Slack", { name }), () => api.inboxSlackReact(id, ts, name, on), () => (apply(!on), api.inboxSlackReact(id, ts, name, !on))).catch((e: Error) => (apply(!on), flash(e.message)));
     },
     [slack?.me, id, tr, flash],
   );
+  // The Slack view: the one kept in the page shows at once; read (again) when there is none yet or the conversation
+  // got new messages. The list's brief is enough to start, so it reads while the whole thread loads too.
+  // (Right after J/K `full` is still the conversation before for one render: only this conversation's own counts.)
+  const slackOf = full?.id === id ? full : brief;
+  const slackKey = slackOf ? viewKey(slackOf) : "";
   useEffect(() => {
-    if (!isSlack || !msgCount) return;
+    if (!isSlack || !slackOf) return;
+    const kept = cachedSlack(id);
+    if (kept) setSlack(kept.view);
+    if (kept?.fresh(slackOf)) return setSlackWait(false);
     let live = true;
-    api.inboxSlack(id).then((r) => live && r.ok && setSlack(r), () => {});
+    // Slack slow or away: after a moment the plain conversation shows, the Slack look follows when it comes.
+    const give = window.setTimeout(() => live && setSlackWait(false), SLACK_WAIT_MS);
+    loadSlack(slackOf).then((r) => {
+      if (!live) return;
+      if (r) setSlack(r);
+      setSlackWait(false);
+    });
     return () => {
       live = false;
+      window.clearTimeout(give);
     };
-  }, [id, isSlack, msgCount]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again only for another conversation or new messages
+  }, [id, isSlack, slackKey]);
+  // J/K's neighbours read ahead, so the next Slack conversation opens in its Slack look at once.
+  useEffect(() => {
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const near = [list[i + 1], list[i - 1]].filter((x) => x && data.sources.some((s) => s.id === x.source && s.channel === "slack" && s.connector));
+    const timer = window.setTimeout(() => prefetchSlack(near, 2), 300);
+    return () => window.clearTimeout(timer);
+  }, [id, list, data.sources]);
   // The agent's reply box focuses itself when its chat opens; in the Inbox the keys belong to the thread first
   // (J/K, E, H, ⌘↵). A click into the agent's box still types there.
   useEffect(() => {
@@ -1784,6 +1826,19 @@ export function InboxThreadPane(props: {
         )}
         {slack && <SlackPlace view={slack} thread={t.ext.includes(":")} />}
         {!full && <p className="muted ib-known">{tr("Loading the whole conversation…")}</p>}
+        {isSlack && slackWait && !slack ? (
+          <div className="sl-wait" role="status" aria-label={tr("Loading the conversation from Slack…")}>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="sl-wait-row">
+                <span className="sl-wait-av" />
+                <span className="sl-wait-lines">
+                  <span />
+                  <span />
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className={`ib-stack ${chat ? "flat" : ""}`}>
           {fold.map((f) =>
             f.kind === "open" ? (
@@ -1801,6 +1856,7 @@ export function InboxThreadPane(props: {
             ),
           )}
         </div>
+        )}
         <div className={`ib-draft ${t.draft?.state === "failed" ? "failed" : ""} ${t.draft ? "" : "empty"}`}>
           <div className="ib-draft-head">
             {(t.draft || !isMail) && <span className="ib-tag draft">{t.draft ? (t.draft.by === "person" ? tr("Your draft") : tr("Draft")) : tr("Reply")}</span>}
