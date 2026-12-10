@@ -11,8 +11,9 @@ export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[];
     .map((m, i) => `${i + 1}. **${m.title}** (id \`${m.id}\`)${m.optional ? ' (optional)' : ''}\n   - Do: ${m.agent.how}\n   - ${who} does: ${m.agent.you}\n   - Check: ${m.agent.check}`)
     .join('\n');
   const where = opts.platform === 'server' ? 'on a server' : 'on this computer';
-  // Asked nowhere in the session, named in its last step: the items left for later and more model accounts.
-  const laterList = [...(opts.later ?? []).map((m) => `**${m.title}** (id \`${m.id}\`)`), '**More model accounts** (not on the checklist)'].join(', ');
+  // Not asked in the session (`opts.later`, e.g. notifications) and named in its last step only from the live checklist:
+  // a list written into this prompt went stale (seen 2026-12-10: the desktop app ticked notifications a minute after the
+  // start, and the done card still named them).
   const start = opts.only
     ? `${who} asked for exactly ${opts.items.length === 1 ? 'this item' : 'these items'}: start at once with the first one, no welcome card.`
     : `Open with a short welcome in the chat (two or three lines) for someone who has never used Taskdesk: you get Taskdesk ready together first, one step at a time; ${who} decides at each step, every step can be skipped, and once everything is ready you ask what to start with. No question in this message: go straight on with Step 1b.`;
@@ -70,7 +71,7 @@ Run independent work while you wait for ${who} (for example clone repos while a 
 
 Only now ask what to start with. \`report_done\` with:
 - summary: one line "Taskdesk is ready." and then one line per item (set up and checked / later / not wanted / not possible and why), and in one sentence what ${who} can do now.
-- next_steps (kind "here", at most 6 in all): up to four first tasks that fit what ${who} told you (their goal from the chat first; else for everyday work e.g. "Research a question", "Draft a document", "Plan a project"; for software development "Work on code" with one of their repositories), each with a one-line description; then one "Set up the rest later" step whose description lists every item still open, plus these, which the session does not ask: ${laterList}.
+- next_steps (kind "here", at most 6 in all): up to four first tasks that fit what ${who} told you (their goal from the chat first; else for everyday work e.g. "Research a question", "Draft a document", "Plan a project"; for software development "Work on code" with one of their repositories), each with a one-line description; then one "Set up the rest later" step. For it, call \`GET /api/setup-items\` right before report_done and name every item that is not done there (open or later; some the session never asks${opts.later?.length ? `, like ${opts.later.map((m) => m.title).join(' and ')},` : ''} tick themselves in the meantime), plus **More model accounts** (not on the checklist). Never name an item from this message or from memory: only what that call shows.
 - no open_todos.
 
 Write in plain, short words, in the language ${who} writes in.`;

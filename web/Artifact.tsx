@@ -215,7 +215,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
-  const [title, setTitle] = useState(preview.label || t("Claude artifact"));
+  const [title, setTitle] = useState(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
   const framed = inFrame(preview.url);
@@ -407,7 +407,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     const same = lastUrl.current === preview.url;
     lastUrl.current = preview.url;
     if (same && framed && talks) return;
-    setTitle(preview.label || "Claude artifact");
+    setTitle(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
     if (!same) setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
@@ -571,7 +571,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           <I.home />
         </IconButton>
-        {desktop && !framed && (
+        {desktop && !framed && isArtifact(preview.url) && (
           <button
             type="button"
             className={`icon-btn${account ? " on" : ""}`}

@@ -19,15 +19,17 @@ name: Promote
 # builds (or `commit`) gets the tag
 # v<version>-beta.<N> and a GitHub pre-release with the commits since the last beta; the newest iPhone build on or
 # before it (tag ios-b<build>) goes to the TestFlight group "Public Beta" + Apple's beta review; the newest Android build
-# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing); the desktop build of
+# on or before it (tag android-b<versionCode>; android-v<versionName> before #1008) becomes the Play track `beta` (open testing); the desktop build of
 # that commit (tag desktop-v<version>, with its macOS files; an older one only with older_desktop) goes on the
 # desktop's beta channel (desktop-channel.yml).
 # stable (none while a `regression` issue is open): the newest beta that is at least 72 h old (or the beta on `commit`)
 # gets vX.Y.Z and a GitHub release with its CHANGELOG entries; the
 # iPhone build goes to the App Store (skipped while the app is not on the App Store yet), the Android build to Play
-# production, the desktop build to the stable channel, the download links and the apt/dnf repositories; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request.
-# Right after a stable from an older beta, the newest beta is tagged again as the next patch's first beta, so beta
-# installs keep the newest code (a release sorts after all of its betas).
+# production, the desktop build to the stable channel, the download links and the apt/dnf repositories; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, ios/project.yml and android/VERSION, for a pull request to merge right away.
+# A tag never names another version than its commit's builds (docs/RELEASING.md, "Version names"): a beta is
+# package.json's version and is refused while that is already a stable; a stable is refused when its commit or its
+# iPhone build is another version. A newer beta is tagged again as the next minor's first beta only when its commit
+# already carries that version (release-lib retagAfterStable).
 # Each platform is a job of its own: one failing does not stop the others, but the run ends red. dry_run only prints
 # the plan. The logic lives in scripts/promote.mjs, release-gh.mjs and release-lib.mjs (tested).
 on:
@@ -189,6 +191,8 @@ jobs:
           ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || vars.IOS_BUNDLE_ID }}
           BUILD: ${{ needs.plan.outputs.ios_build }}
           TO: ${{ needs.plan.outputs.to }}
+          # Stable: the App Store version must be the release's version (appstore-release.mjs refuses another build).
+          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           RETRY: ${{ needs.plan.outputs.skip == 'true' && '1' || '' }}
         run: |
           printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/key.p8"

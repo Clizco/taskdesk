@@ -654,6 +654,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Your own small server at a provider you pick. We guide every step.": "Dein eigener kleiner Server bei einem Anbieter deiner Wahl. Wir führen dich durch jeden Schritt.",
   "About 10 minutes": "Etwa 10 Minuten",
   "About 15 minutes": "Etwa 15 Minuten",
+  "macOS may show a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.": "macOS zeigt vielleicht einen Hinweis, dass Taskdesk im Hintergrund laufen darf. Das ist gewollt: So arbeiten deine Agents weiter, auch wenn das Fenster zu ist.",
   "You pay the provider directly": "Du zahlst direkt beim Anbieter",
   "Your data on your own server": "Deine Daten auf deinem eigenen Server",
   "Coming soon": "Kommt bald",
