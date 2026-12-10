@@ -76,6 +76,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['E', 'Archive (with its session)'],
     ['H', 'Later (with its session)'],
     ['C', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'],
+    ['⌘;  or  ;name', 'Insert a snippet in a reply or new mail; Tab moves to its next field'],
+    ['⌘K › Manage snippets', 'Make, change and delete snippets (N new, ↵ edit, ⌫ delete)'],
     ['U', 'Mark read or unread (in the list)'],
     ['⇧O', 'Open in Gmail or Slack'],
     ['⌘K', 'Inbox commands for the selected conversation'],

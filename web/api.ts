@@ -642,6 +642,10 @@ const rawApi = {
   // New mail (C, MailCompose.tsx): the people of the synced mail, and the person's own Send of a new Gmail thread.
   inboxContacts: () => call<{ contacts: import('./mailcompose.ts').Contact[] }>('GET', '/api/inbox/contacts'),
   inboxCompose: (mail: { key?: string; source: string; to: string; cc?: string; bcc?: string; subject?: string; text: string }) => call<{ ok: boolean; messageId?: string; url?: string; to?: string[]; thread?: InboxThread }>('POST', '/api/inbox/compose', mail),
+  // Snippets (docs/inbox.md "Snippets", web/Snippets.tsx): the person's saved texts, inserted in any compose with ⌘; or ";name".
+  snippets: () => call<{ snippets: import('./snippets.ts').Snippet[]; myName: string }>('GET', '/api/snippets'),
+  saveSnippet: (s: Partial<import('./snippets.ts').Snippet> & { name: string; body: string }) => call<{ snippet: import('./snippets.ts').Snippet; before: import('./snippets.ts').Snippet | null }>('POST', '/api/snippets', s),
+  deleteSnippet: (snippetId: string) => call<{ snippet: import('./snippets.ts').Snippet }>('DELETE', `/api/snippets/${encodeURIComponent(snippetId)}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
   todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),

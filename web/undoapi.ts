@@ -188,6 +188,22 @@ export const UNDO_TABLE: Record<string, Entry> = {
   inboxStudyStyle: { what: () => t("Started a study of your writing style"), why: () => t("The agent already works on it.") },
   inboxRemoveSource: { what: () => t("Removed a channel"), why: () => t("Its conversations went with it; add the channel again to read them.") },
   inboxRemoveThread: { what: () => t("Removed a conversation"), why: () => t("It comes back with the channel's next sync.") },
+  // Snippets: a new one goes again, an edit goes back to what it was, a deleted one comes back (same id).
+  saveSnippet: {
+    what: (a) => ((a[0] as { id?: string })?.id ? t("Changed the snippet {name}", { name: (a[0] as { name: string }).name }) : t("Made the snippet {name}", { name: (a[0] as { name: string }).name })),
+    inverse: (api, _a, r) => {
+      const res = r as { snippet: { id: string }; before: Record<string, unknown> | null } | undefined;
+      if (!res?.snippet) return null;
+      return res.before ? () => api.saveSnippet(...([res.before] as never[])) : () => api.deleteSnippet(...([res.snippet.id] as never[]));
+    },
+  },
+  deleteSnippet: {
+    what: () => t("Deleted a snippet"),
+    inverse: (api, _a, r) => {
+      const s = (r as { snippet?: Record<string, unknown> } | undefined)?.snippet;
+      return s ? () => api.saveSnippet(...([s] as never[])) : null;
+    },
+  },
   // Chat
   react: { what: (a) => (a[3] ? t("Reacted to a message") : t("Took back a reaction")), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
   sendNow: { what: () => t("Sent a waiting message now"), why: MESSAGE },
@@ -228,7 +244,7 @@ export const AT_CLICK = [
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "snippets", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",

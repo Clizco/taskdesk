@@ -45,3 +45,5 @@ export type FetchedThread = SyncThread & { inbox: boolean; unread: boolean };
 /** A Slack conversation key → its channel and thread ts (null: a DM's own key), or null. */
 export function slackExt(ext: string): { channel: string; ts: string | null } | null;
 export function fetchThread(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; thread?: FetchedThread; error?: string; unsupported?: boolean }>;
+
+export function isAutoAddress(email: string | null | undefined): boolean;

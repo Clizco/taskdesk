@@ -151,6 +151,7 @@ async function api(): Promise<Router> {
     import('./routes/todos.ts'),
     import('./routes/sounds.ts'),
     import('./routes/inbox.ts'),
+    import('./routes/snippets.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/channels.ts'),

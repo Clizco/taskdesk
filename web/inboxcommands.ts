@@ -30,7 +30,11 @@ export type InboxAct =
   | "view:snoozed"
   | "view:channels"
   | "source:all"
-  | `source:${string}`;
+  | `source:${string}`
+  | "snippet:insert"
+  | "snippet:save"
+  | "snippet:new"
+  | "snippet:manage";
 
 /** What the Inbox has selected now: the conversation (list cursor or open thread) and what it knows of it. */
 export type InboxSel = {
@@ -96,6 +100,8 @@ export function inboxCommands(s: InboxSel | null): InboxCommand[] {
   }
   if (s.sources.some((x) => x.channel === "email" && !!x.connector)) out.push({ act: "compose", label: t("New mail"), keys: "C" });
   if (!s.open) out.push({ act: "search", label: t("Search the Inbox"), keys: "/" });
+  // Snippets (Snippets.tsx): App runs these itself (insert and save go to the compose typed in last).
+  out.push({ act: "snippet:insert", label: t("Insert snippet"), keys: "⌘;" }, { act: "snippet:save", label: t("Save as snippet") }, { act: "snippet:new", label: t("New snippet") }, { act: "snippet:manage", label: t("Manage snippets") });
   out.push({ act: "view:inbox", label: t("Go to the Inbox") }, { act: "view:done", label: t("Go to the Archive") }, { act: "view:snoozed", label: t("Go to Later") }, { act: "view:channels", label: t("Go to Channels and style") });
   if (s.sources.length > 1) {
     out.push({ act: "source:all", label: t("Go to all channels") });

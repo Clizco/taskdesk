@@ -10,6 +10,8 @@ import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pickInto, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource } from "./inbox-rules.ts";
+import { SnippetBox, snippetPickerOpen, type SnippetApply } from "./Snippets.tsx";
+import { addRecipients } from "./snippets.ts";
 
 const KEY = "inbox:compose";
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
@@ -174,12 +176,17 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     if (!draft) return;
     const on = (e: KeyboardEvent) => {
       if (!panel.current?.contains(document.activeElement)) return;
+      // The snippet picker closes first (Snippets.tsx).
+      if (snippetPickerOpen()) return;
       if (e.key === "Escape" && !document.activeElement?.closest(".mc-field")) (e.preventDefault(), e.stopImmediatePropagation(), close());
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
   }, [draft, close]);
 
+  // A snippet's To, Cc and Bcc join the fields; its subject goes in only while the subject is empty.
+  const applySnippet = useCallback((a: SnippetApply) =>
+    setDraft((d) => d && { ...d, to: addRecipients(d.to, a.to), cc: addRecipients(d.cc, a.cc), bcc: addRecipients(d.bcc, a.bcc), subject: d.subject.trim() || !a.subject ? d.subject : a.subject, extra: d.extra || !!a.cc || !!a.bcc }), []);
   const taken = useMemo(() => (draft ? new Set([...emailsIn(draft.to), ...emailsIn(draft.cc), ...emailsIn(draft.bcc)]) : new Set<string>()), [draft]);
   if (!draft) return null;
   const from = mail.find((s) => s.id === draft.source);
@@ -236,6 +243,8 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
               {posting ? tr("Sending…") : tr("Send")}
             </Button>
             <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>
+            <span className="mc-sp" />
+            <SnippetBox box={body} text={draft.text} setText={(v) => set({ text: v })} to={draft.to} onApply={applySnippet} saveFrom={() => ({ subject: draft.subject, to: draft.to, cc: draft.cc, bcc: draft.bcc })} />
           </>
         )}
       </footer>

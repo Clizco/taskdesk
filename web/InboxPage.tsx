@@ -47,6 +47,8 @@ import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.t
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
+import { SnippetBox } from "./Snippets.tsx";
+import { addRecipients } from "./snippets.ts";
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
@@ -1936,6 +1938,14 @@ export function InboxThreadPane(props: {
               </Button>
             )}
             <span className="ib-sp" />
+            {/* Snippets (⌘; or ;name, Snippets.tsx): a reply takes a snippet's To and Cc; its subject and Bcc stay out. */}
+            <SnippetBox
+              box={box}
+              text={fwd ? fwdText : draft}
+              setText={fwd ? setFwdText : (v) => (setDraft(v), setDirty(true))}
+              to={isMail ? cTo : answered && !answered.fromMe ? answered.from : ""}
+              onApply={isMail ? (a) => (a.to || a.cc) && editRcpt({ to: addRecipients(cTo, a.to), cc: addRecipients(cCc, a.cc) }) : undefined}
+            />
             {t.draft && (
               <IconButton
                 className="ib-discard"

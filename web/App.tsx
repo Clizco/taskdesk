@@ -116,6 +116,7 @@ import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThrea
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
 import { MailCompose } from "./MailCompose.tsx";
+import { insertSnippetCommand, requestNewSnippet, saveSnippetCommand, SNIPPET_NEW, SnippetsPage } from "./Snippets.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
@@ -499,6 +500,8 @@ export function App() {
   const flowsPage = route.page === "workflows";
   // The design system's gallery (#/design, G D; web/DesignGallery.tsx).
   const designPage = route.page === "design";
+  // The Inbox's snippets (#/inbox/snippets, web/Snippets.tsx).
+  const snippetsPage = route.page === "snippets";
   // The Inbox (#/inbox, G M; web/InboxPage.tsx): the list in the main column; a conversation opens next to the Inbox
   // agent's session (#/inbox/<thread>): the thread on the left, the agent's chat on the right.
   const inboxPage = route.page === "inbox";
@@ -3278,6 +3281,20 @@ export function App() {
         run: () => showInbox(),
       },
       {
+        id: "snippets",
+        label: tr("Manage snippets"),
+        group: "Tasks",
+        when: inboxOn && !inboxPage,
+        run: () => runSnippet("manage"),
+      },
+      {
+        id: "snippet-new",
+        label: tr("New snippet"),
+        group: "Tasks",
+        when: inboxOn && !inboxPage,
+        run: () => runSnippet("new"),
+      },
+      {
         id: "new-todo",
         label: tr("New to-do"),
         group: "Tasks",
@@ -4667,6 +4684,7 @@ export function App() {
         placesOpen ||
         hire ||
         botEdit ||
+        snippetsPage ||
         taskModel ||
         (browserOpen && !browserDockMode) ||
         palette ||
@@ -5565,6 +5583,8 @@ export function App() {
     }} />
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
+  ) : snippetsPage ? (
+    <SnippetsPage onBack={() => closePage("snippets")} flash={flash} />
   ) : designPage ? (
     <DesignGallery onBack={() => closePage("design")} />
   ) : null;
@@ -5589,7 +5609,15 @@ export function App() {
   // ⌘K in the Inbox (inboxcommands.ts): the commands for the selected conversation come first, each with its key.
   const paletteCommands = (): PaletteCommand[] =>
     inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
+  // ⌘K's snippet commands (Snippets.tsx): insert and save go to the compose typed in last, new and manage open the page.
+  const runSnippet = (what: string) => {
+    if (what === "insert") return void (insertSnippetCommand() || flash(tr("Open a reply (R) or a new mail (C) first.")));
+    if (what === "save") return void (saveSnippetCommand() || flash(tr("Open a reply (R) or a new mail (C) first.")));
+    if (what === "new") (requestNewSnippet(), window.dispatchEvent(new Event(SNIPPET_NEW)));
+    go({ page: "snippets" });
+  };
   const runPalette = (id: string) => {
+    if (id.startsWith("inbox:snippet:")) return runSnippet(id.slice("inbox:snippet:".length));
     if (id.startsWith("inbox:")) return void window.dispatchEvent(new CustomEvent(INBOX_ACT, { detail: id.slice("inbox:".length) }));
     if (id.startsWith("pr-task:")) {
       const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));

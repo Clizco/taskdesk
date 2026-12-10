@@ -12,7 +12,7 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
   const sources = [src("g", "email", "google-a"), src("s", "slack", "slack-a")];
   const c = inboxCommands({ thread: thread({ unread: true }), open: true, starred: true, sources });
   const keyed = Object.fromEntries(c.filter((x) => x.keys).map((x) => [x.act, x.keys]));
-  assert.deepEqual(keyed, { done: "E", snooze: "H", reply: "R", all: "↵", forward: "F", star: "S", label: "L", trash: "#", read: "U", open: "⇧O", compose: "C" });
+  assert.deepEqual(keyed, { done: "E", snooze: "H", reply: "R", all: "↵", forward: "F", star: "S", label: "L", trash: "#", read: "U", open: "⇧O", compose: "C", "snippet:insert": "⌘;" });
   assert.equal(c.find((x) => x.act === "star")?.label, "Unstar");
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Gmail");
   assert.ok(!c.some((x) => x.act === "search"), "no search inside a thread");
@@ -22,10 +22,10 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
 test("Slack: no mail-only commands; no Gmail channel: no New mail; nothing selected: only the list's", () => {
   const sources = [src("s", "slack", "slack-a")];
   const c = inboxCommands({ thread: thread({ source: "s", url: "https://x.slack.com/a" }), open: false, sources });
-  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "unread", "open", "search"]);
+  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "unread", "open", "search", "snippet:insert"]);
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Slack");
   const none = inboxCommands({ thread: null, open: false, sources: [src("g", "email", "google-a")] });
-  assert.deepEqual(none.map((x) => x.act), ["compose", "search", "view:inbox", "view:done", "view:snoozed", "view:channels"]);
+  assert.deepEqual(none.map((x) => x.act), ["compose", "search", "snippet:insert", "snippet:save", "snippet:new", "snippet:manage", "view:inbox", "view:done", "view:snoozed", "view:channels"]);
   assert.deepEqual(inboxCommands(null), []);
 });
 

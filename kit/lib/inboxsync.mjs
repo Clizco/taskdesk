@@ -137,6 +137,11 @@ export function stripQuoted(text) {
 const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail
 const AUTO_LABELS = ['CATEGORY_UPDATES', 'CATEGORY_FORUMS']
 const AUTO_FROM = /(^|[.+_-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
+// Addresses only machines write from or answer to (GitHub's reply-by-mail and private commit addresses).
+const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
+/** An address only machines write from (noreply, notifications@, GitHub's own): its mail counts as automatic, and New
+ *  mail never suggests it as a recipient (routes/inbox.ts contacts). */
+export const isAutoAddress = email => AUTO_FROM.test(String(email ?? '')) || AUTO_DOMAIN.test(String(email ?? '').trim())
 
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
 export function gmailThread(th, me, { any = false } = {}) {
@@ -151,7 +156,7 @@ export function gmailThread(th, me, { any = false } = {}) {
   const last = others ?? msgs.at(-1)
   const labels = last.labelIds ?? []
   const from = parseAddress(header(last.payload, 'From'))
-  const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || AUTO_FROM.test(from.email) || !!header(last.payload, 'List-Unsubscribe'))
+  const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || isAutoAddress(from.email) || !!header(last.payload, 'List-Unsubscribe'))
   const messages = msgs.map(m => {
     const f = parseAddress(header(m.payload, 'From'))
     return {
