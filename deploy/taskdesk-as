@@ -32,10 +32,11 @@
 #         `attach <unit> <offset>` connects again (everything the relay still has after <offset> comes first; exit 75:
 #         no relay there or the offset is gone). The relay's frames are described in taskdesk-relay.mjs.
 # --account ID  (modes codex, agy, pty) another sign-in of the person for that agent, ^[a-z0-9]+(-[a-z0-9]+)*$, at most
-#         40 characters. codex: CODEX_HOME=<home>/.codex-accounts/<ID> (made by the person's own process). agy: the
-#         account's folder ($ACCOUNTS/<person>/<ID>, made here: root-owned parent, the folder the person's own) is mounted
-#         over <home>/.gemini for this unit only, so HOME and every other file stay the person's own. pty (the sign-in
-#         terminal): both. Antigravity has no setting for its folder (only $HOME/.gemini), hence the mount.
+#         40 characters. codex: CODEX_HOME=<home>/.codex-accounts/<ID> (made by the person's own process). agy: HOME is
+#         the account's own home $ACCOUNTS/<person>/<ID> (made here: root-owned parents, the folder the person's own;
+#         Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it), with links to the person's git, gh
+#         and ssh settings made inside by the person's process. pty (the sign-in terminal): CODEX_HOME, and for an ID
+#         antigravity-* the account's home as TASKDESK_AGY_HOME (the sign-in command runs agy with it as HOME).
 # --secrets N  the first N lines of stdin are K=V secrets (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, GH_TOKEN,
 #         CODEX_API_KEY, TASKDESK_MCP_TOKEN; for the modes agy and acp-* also the agent's own API key: a name that ends
 #         in _KEY or _TOKEN and is not one of the reserved prefixes, the same rule as server/loginmethods.ts agentEnvOk). They go into the child's environment only: never into argv or unit properties (`ps` and `systemctl show` are
@@ -425,18 +426,20 @@ run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
 run+=("${envs[@]}")
 
-# Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a mount over ~/.gemini.
-if [ -n "$account" ] && { [ "$mode" = agy ] || [ "$mode" = pty ]; }; then
-  # The mount point is made by the person (never root in their home: a link there would lead root elsewhere).
-  [ -e "$home/.gemini" ] || [ -L "$home/.gemini" ] || setpriv --reuid="$uid" --regid="$uid" --init-groups -- /bin/mkdir -m 0700 -- "$home/.gemini" \
-    || die "cannot make $home/.gemini"
-  [ -d "$home/.gemini" ] && [ ! -L "$home/.gemini" ] && [ "$(stat -c %u -- "$home/.gemini")" = "$uid" ] || die "$home/.gemini must be the person's own folder"
-  # Root-owned up to the person's folder, so nobody can swap the account folder for a link between the check and the mount.
+# Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a HOME of its own. No mount:
+# a mount target in the person's home could be swapped for a link between a check and systemd's mount, and systemd
+# makes a missing target as root, wherever the link points.
+agy_home=
+if [ -n "$account" ] && { [ "$mode" = agy ] || { [ "$mode" = pty ] && [[ $account == antigravity-* ]]; }; }; then
+  # Root-owned up to the account's home, so the person cannot swap it; root never writes inside it.
   install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
-  src=$ACCOUNTS/$person/$account
-  [ -e "$src" ] || [ -L "$src" ] || install -d -m 0700 -o "$person" -g "$person" "$src"
-  [ -d "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %u -- "$src")" = "$uid" ] || die "$src must be the person's own folder"
-  run+=(-p "BindPaths=$src:$home/.gemini")
+  agy_home=$ACCOUNTS/$person/$account
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_AGY_HOME=$agy_home" -E "TASKDESK_REAL_HOME=$home")
+  # agy: its HOME is the account's (Antigravity keeps its sign-in in $HOME/.gemini and has no setting for it).
+  [ "$mode" = agy ] && run+=(-E "HOME=$agy_home")
 fi
 if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
@@ -449,6 +452,14 @@ child+=("$@")
 # shellcheck disable=SC2016  # expanded inside the unit, not here
 if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
+fi
+# The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the
+# person's own process inside the account's home (never by root).
+# shellcheck disable=SC2016  # expanded inside the unit, not here
+if [ "$mode" = agy ] && [ -n "$agy_home" ]; then
+  child=(/bin/sh -c 'for f in .gitconfig .git-credentials .ssh .npmrc .netrc .docker .config/gh .config/git; do
+      [ -e "$TASKDESK_REAL_HOME/$f" ] && [ ! -e "$HOME/$f" ] && [ ! -L "$HOME/$f" ] && { /bin/mkdir -p -m 0700 -- "$(dirname -- "$HOME/$f")"; /bin/ln -s -- "$TASKDESK_REAL_HOME/$f" "$HOME/$f"; }
+    done; exec "$@"' agy-home "${child[@]}")
 fi
 
 if [ "$secrets" -gt 0 ]; then

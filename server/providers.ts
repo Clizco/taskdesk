@@ -505,8 +505,8 @@ export const codexCli = (): string | null => (perPerson() ? (fs.existsSync(codex
 /**
  * Another sign-in of Codex or Antigravity, like Claude's accounts: every provider of the kind but the first (id
  * `codex`, `antigravity`) is an account of its own, with its own folder. Codex: CODEX_HOME=~/.codex-accounts/<id>.
- * Antigravity reads only $HOME/.gemini, so the run-as wrapper mounts the account's folder over it for that agent's
- * unit (`--account`): a shared server only. Undefined for the first provider of a kind (the person's own ~/.codex,
+ * Antigravity reads only $HOME/.gemini, so the run-as wrapper (`--account`) runs it with a HOME of the account's own,
+ * /var/lib/taskdesk-accounts/<person>/<id>: a shared server only. Undefined for the first provider of a kind (the person's own ~/.codex,
  * ~/.gemini) and every other kind.
  */
 export function accountOf(p: { id: string; kind: string }): string | undefined {
@@ -521,6 +521,10 @@ export function accountProblem(p: { id: string; kind: string }): string | null {
   if (perPerson()) return wrapperHasAccounts() ? null : 'Another account needs the newest server update (sudo /opt/taskdesk-deploy/scripts/update-server.sh).';
   return p.kind === 'antigravity' ? 'Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.' : null;
 }
+
+/** The sign-in command's prefix for another Antigravity account: the wrapper gives the terminal the account's home
+ *  (TASKDESK_AGY_HOME), agy alone runs with it as HOME. */
+const agyLoginPrefix = (p: { id: string; kind: string }) => (accountOf(p) ? 'HOME="$TASKDESK_AGY_HOME" ' : '');
 
 /** The sign-in command's prefix for another Codex account on this computer (its CODEX_HOME); on a shared server the
  *  wrapper sets it for the terminal instead. */
@@ -1050,7 +1054,7 @@ function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string 
   }
   if (p.kind === 'antigravity') {
     const bin = agyBin();
-    return { agy: bin ? `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
+    return { agy: bin ? `${agyLoginPrefix(p)}"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
   }
   if (spec) return { acp: acpLoginCommand(spec) ?? null, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) };
   return {};
@@ -1128,7 +1132,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   if (p.kind === 'antigravity') {
     const bin = agyBin();
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
-    const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
+    const login = `${agyLoginPrefix(p)}"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
     const problem = accountProblem(p);
     if (problem) return { ...base, ready: false, status: problem };
