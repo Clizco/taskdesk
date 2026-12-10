@@ -218,6 +218,9 @@ export const AT_CLICK = [
 export const NO_STEP = [
   "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
+  // Location sharing: the web only turns it off, which deletes the last position on purpose (server/location.ts);
+  // turning it on again is the person's choice on the phone (OS permission), not an undo.
+  "setLocation",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
