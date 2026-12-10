@@ -1396,6 +1396,8 @@ struct TaskDetailView: View {
             error = nil
         } catch {
             if error is DecodingError { ErrorLog.add("Chat did not decode: \(error)") }
+            // A load the view itself ended (it closed) is no failure.
+            if error is CancellationError { return }
             self.error = error.localizedDescription
         }
     }
