@@ -21,7 +21,8 @@ final class IssueRulesTests: XCTestCase {
                    issue("b1", "backlog", nil, order: -2, at: 1), issue("b2", "backlog", nil, order: -2, at: 9), issue("b3", "backlog", nil, order: 0, at: 99),
                    issue("d1", "done", "me", at: 1, doneAt: 10), issue("d2", "done", "me", at: 1, doneAt: 20)]
         XCTAssertEqual(IssueRules.inLane(.people, all, order: .due).map(\.id), ["p3", "p2", "p1"])
-        XCTAssertEqual(IssueRules.inLane(.backlog, all).map(\.id), ["b2", "b1", "b3"])
+        // No priority and no due date: last updated first (web/issues.ts TIE_BREAKERS: priority, due date, last updated).
+        XCTAssertEqual(IssueRules.inLane(.backlog, all).map(\.id), ["b3", "b2", "b1"])
         XCTAssertEqual(IssueRules.inLane(.done, all).map(\.id), ["d2", "d1"])
     }
 
