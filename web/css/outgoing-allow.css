@@ -1,0 +1,3 @@
+/* Settings › Behavior › Outgoing messages: the exception list (web/OutgoingApproval.tsx). */
+.outgoing-allow { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 1; min-width: 0; max-width: 320px; margin-left: auto; padding: 8px 0; }
+.outgoing-allow textarea { width: 100%; font: inherit; font-size: var(--fs-sm); resize: vertical; }
