@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -294,4 +294,16 @@ test('wrapperHasAgentKeys: the deployed wrapper has the agent-key shim; an older
   assert.equal(wrapperHasAgentKeys(old), false);
   assert.equal(wrapperHasAgentKeys('/nonexistent/taskdesk-as'), false);
   fs.rmSync(old);
+});
+
+test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --account, only for codex, agy and pty', () => {
+  const cmd = runAsCommand(person, 'codex', ['exec'], { cwd: '/', account: 'codex-2', unit: 'td-x' });
+  assert.deepEqual(cmd.args.slice(-4), ['--account', 'codex-2', '--', 'exec']);
+  assert.ok(runAsCommand(person, 'agy', [], { cwd: '/', account: 'antigravity-2', unit: 'td-x' }).args.includes('--account'));
+  assert.ok(runAsCommand(person, 'pty', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }).args.includes('--account'));
+  assert.throws(() => runAsCommand(person, 'claude', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }), /bad account/);
+  for (const bad of ['', 'Codex', '../x', 'a--b', '-a', 'a'.repeat(41), 'a b']) assert.throws(() => runAsCommand(person, 'codex', [], { cwd: '/', account: bad, unit: 'td-x' }), /bad account/, bad);
+  assert.ok(!runAsCommand(person, 'codex', [], { cwd: '/', unit: 'td-x' }).args.includes('--account'));
+  assert.equal(wrapperHasAccounts(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  assert.equal(wrapperHasAccounts('/nonexistent/taskdesk-as'), false);
 });

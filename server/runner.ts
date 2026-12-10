@@ -75,8 +75,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
 import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, agentKeyEnv, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
-import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -186,6 +186,8 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     const order = byRoom(subs.map((p) => p.id), (id) => rooms.get(id) ?? null);
     subs = order.map((id) => subs.find((p) => p.id === id)!);
   }
+  // Another account of the same agent first (Codex, Antigravity), as Claude moves to its next account.
+  if (except) subs = sameKindFirst(subs, getProvider(except).kind);
   for (const p of subs) {
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
@@ -1990,6 +1992,10 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
   }
+  // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
+  const account = accountOf(p);
+  if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
+  else Object.assign(env, codexAccountEnv(account));
   return new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
     ...(key ? { apiKey: key } : {}),
@@ -2534,13 +2540,17 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     if (run) run.unit = unit;
     // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
     const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
+    // Another Antigravity account (accountOf): the wrapper mounts its folder over ~/.gemini for this unit.
+    const account = accountOf(getProvider(task.provider));
+    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) };
     if (run && engineRelayOn()) {
-      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
+      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
       return rc;
     }
-    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
+    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
   }
+  if (accountOf(getProvider(task.provider))) throw new Error('Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.');
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).

@@ -18,7 +18,7 @@ import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
-import { runAs, wrapperHasAgentKeys } from './runas.ts';
+import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
@@ -502,12 +502,46 @@ const codexSystemCheck = () => process.env.TASKDESK_CODEX_SYSTEM_CHECK || CODEX_
 /** The Codex CLI this machine runs: the shared one on a shared server, else the bundled or installed one. */
 export const codexCli = (): string | null => (perPerson() ? (fs.existsSync(codexSystemCheck()) ? CODEX_SYSTEM : null) : codexBin());
 
-/** Starts the Codex CLI as the person (shared server: through the wrapper) or as this user. */
-function codexSpawn(bin: string, args: string[], person: string | null | undefined): ChildProcess {
-  if (!perPerson()) return spawn(bin, args, { env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+/**
+ * Another sign-in of Codex or Antigravity, like Claude's accounts: every provider of the kind but the first (id
+ * `codex`, `antigravity`) is an account of its own, with its own folder. Codex: CODEX_HOME=~/.codex-accounts/<id>.
+ * Antigravity reads only $HOME/.gemini, so the run-as wrapper mounts the account's folder over it for that agent's
+ * unit (`--account`): a shared server only. Undefined for the first provider of a kind (the person's own ~/.codex,
+ * ~/.gemini) and every other kind.
+ */
+export function accountOf(p: { id: string; kind: string }): string | undefined {
+  // Only the ids the add call makes for a further one (`codex-2`); any other id keeps the person's own sign-in.
+  return (p.kind === 'codex' || p.kind === 'antigravity') && p.id.startsWith(`${p.kind}-`) && /^\d+$/.test(p.id.slice(p.kind.length + 1)) && ACCOUNT_ID.test(p.id) ? p.id : undefined;
+}
+
+/** Why another account cannot run here (null: it can): Antigravity's needs a shared server's wrapper, and both need a
+ *  wrapper that knows --account. */
+export function accountProblem(p: { id: string; kind: string }): string | null {
+  if (!accountOf(p)) return null;
+  if (perPerson()) return wrapperHasAccounts() ? null : 'Another account needs the newest server update (sudo /opt/taskdesk-deploy/scripts/update-server.sh).';
+  return p.kind === 'antigravity' ? 'Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.' : null;
+}
+
+/** The sign-in command's prefix for another Codex account on this computer (its CODEX_HOME); on a shared server the
+ *  wrapper sets it for the terminal instead. */
+const codexLoginPrefix = (account: string | undefined) => (account && !perPerson() ? `CODEX_HOME='${codexHomeHere(account)}' ` : '');
+
+/** This computer: the Codex folder of another account (made when missing). */
+function codexHomeHere(account: string): string {
+  const dir = path.join(os.homedir(), '.codex-accounts', account);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** The env of a Codex CLI on this computer for `account` (CODEX_HOME), else nothing. */
+export const codexAccountEnv = (account: string | undefined): Record<string, string> => (account && !perPerson() ? { CODEX_HOME: codexHomeHere(account) } : {});
+
+/** Starts the Codex CLI as the person (shared server: through the wrapper) or as this user. `account`: accountOf. */
+function codexSpawn(bin: string, args: string[], person: string | null | undefined, account?: string): ChildProcess {
+  if (!perPerson()) return spawn(bin, args, { env: { ...cleanEnv(), ...codexAccountEnv(account) }, stdio: ['pipe', 'pipe', 'ignore'] });
   const who = person ? getPerson(person) : undefined;
   if (!who) throw new Error('No person to run as.');
-  return runAs(who, 'codex', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+  return runAs(who, 'codex', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(account ? { account } : {}) });
 }
 
 type CodexWindow = { usedPercent?: unknown; resetsAt?: unknown; windowDurationMins?: unknown };
@@ -562,14 +596,17 @@ export function codexPlanOf(raw: unknown): string | null {
 /** The ChatGPT plan each person's Codex last reported (`codexPlan`; the Usage page's subscriptions). */
 const codexPlans = new Map<string, { plan: string | null; at: number }>();
 
-/** The person's ChatGPT plan, as their own Codex sign-in reports it; null without a ChatGPT sign-in. Cached 6 h. */
-export async function codexPlan(person: string | null | undefined): Promise<string | null> {
-  const key = person ?? '';
+const planKey = (person: string | null | undefined, account?: string) => (account ? `${person ?? ''}\u0000${account}` : (person ?? ''));
+
+/** The person's ChatGPT plan, as their own Codex sign-in reports it (`account`: another one, accountOf); null without
+ *  a ChatGPT sign-in. Cached 6 h. */
+export async function codexPlan(person: string | null | undefined, account?: string): Promise<string | null> {
+  const key = planKey(person, account);
   const c = codexPlans.get(key);
   if (c && Date.now() - c.at < 6 * 3_600_000) return c.plan;
   const bin = codexCli();
   if (!bin) return null;
-  const raw = await readCodexLimits(bin, person);
+  const raw = await readCodexLimits(bin, person, 6_000, account);
   if (raw === undefined) return c?.plan ?? null;
   const plan = codexPlanOf(raw);
   codexPlans.set(key, { plan, at: Date.now() });
@@ -577,26 +614,26 @@ export async function codexPlan(person: string | null | undefined): Promise<stri
 }
 
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000): Promise<UsageWindow[]> {
-  const raw = await readCodexLimits(bin, person, timeout);
-  if (raw !== undefined) codexPlans.set(person ?? '', { plan: codexPlanOf(raw), at: Date.now() });
+async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[]> {
+  const raw = await readCodexLimits(bin, person, timeout, account);
+  if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
   return raw ? parseCodexRateLimits(raw) : [];
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
  *  undefined when it did not answer at all. */
-function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000): Promise<unknown> {
-  return codexRpc(bin, person, 'account/rateLimits/read', timeout);
+function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<unknown> {
+  return codexRpc(bin, person, 'account/rateLimits/read', timeout, account);
 }
 
 /** One request to `codex app-server` as the person: its result, null on an error answer, undefined without an answer. */
-function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000): Promise<unknown> {
+function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000, account?: string): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
     let child: ChildProcess;
     try {
-      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person);
+      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
     } catch {
       return resolve(undefined);
     }
@@ -719,14 +756,17 @@ export function parseOpenRouterUsage(data: { limit?: number | null; limit_remain
 export const agyModels = new Map<string, { id: string; label: string }[]>();
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
-export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
-  return cliRun('agy', agyBin(), args, person, timeout, env);
+export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
+  return cliRun('agy', agyBin(), args, person, timeout, env, account);
 }
 
 /** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
  *  own sign-in in their home), else this user with `bin`. */
-function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
-  if (!perPerson()) return bin ? run(bin, args, timeout, env) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
+function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
+  if (!perPerson()) {
+    if (account && mode === 'agy') return Promise.resolve({ ok: false, out: 'Another Antigravity account works on a shared Taskdesk server only.' });
+    return bin ? run(bin, args, timeout, { ...(env ?? {}), ...(mode === 'codex' ? codexAccountEnv(account) : {}) }) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
+  }
   const who = person ? getPerson(person) : undefined;
   if (!who) return Promise.resolve({ ok: false, out: 'No person to run as.' });
   return new Promise((resolve) => {
@@ -734,7 +774,7 @@ function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], perso
     let child: ReturnType<typeof runAs>;
     try {
       // `env`: an agent's own key (agentKeyEnv), a secret on stdin.
-      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}) });
+      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}), ...(account ? { account } : {}) });
     } catch (e) {
       return resolve({ ok: false, out: (e as Error).message });
     }
@@ -1006,7 +1046,7 @@ function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string 
   }
   if (p.kind === 'codex') {
     const bin = codexCli();
-    return { codex: bin ? `"${bin}"` : null };
+    return { codex: bin ? `${codexLoginPrefix(accountOf(p))}"${bin}"` : null };
   }
   if (p.kind === 'antigravity') {
     const bin = agyBin();
@@ -1068,11 +1108,16 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     if (!bin) return { ...base, ready: false, status: perPerson() ? 'Codex is not installed on this server (scripts/install-codex.sh)' : 'Codex is not installed (pnpm install in the Taskdesk folder)' };
     // A server has no browser for the localhost callback: the device code flow (a code to type on any device). On a
     // shared server the terminal runs as the person, so the sign-in lands in their own ~/.codex.
-    const login = isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`;
+    // Another account (accountOf): its own folder, here CODEX_HOME before the command; on a shared server the wrapper
+    // sets it for the terminal (POST /api/providers/:id/login passes the account).
+    const account = accountOf(p);
+    const login = `${codexLoginPrefix(account)}${isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`}`;
     if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
-    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000);
+    const problem = accountProblem(p);
+    if (problem) return { ...base, ready: false, status: problem };
+    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000, undefined, account);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    const usage = ok ? await readCodexUsage(bin, person) : [];
+    const usage = ok ? await readCodexUsage(bin, person, 6_000, account) : [];
     return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
   }
   if (p.kind === 'acp') {
@@ -1085,9 +1130,12 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
     const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
-    // The plan's limits: agy's own read-only /usage (no model call, about a second).
+    const problem = accountProblem(p);
+    if (problem) return { ...base, ready: false, status: problem };
+    // The plan's limits: agy's own read-only /usage (no model call, about a second). Another account: its own folder.
     const keyEnv = agentKeyEnv(p, person);
-    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv), agyRun(['-p', '/usage'], person, 30_000, keyEnv)]);
+    const account = accountOf(p);
+    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv, account), agyRun(['-p', '/usage'], person, 30_000, keyEnv, account)]);
     // Only Google's models: Claude runs through Taskdesk's own Claude accounts (googleModels).
     const models = googleModels(parseModels(r.out));
     if (r.ok && models.length) {
@@ -1134,6 +1182,8 @@ export type CatalogEntry = {
   install?: string;
   /** Several of it make sense (two OpenRouter keys, two endpoints); one sign-in per person otherwise. */
   multi: boolean;
+  /** Several of it are separate sign-ins (accounts), each with its own limits: Codex, Antigravity. */
+  account?: boolean;
 };
 /** The agents deploy/acp-agents.json pins with a release day (install-acp-agent.sh installs only these). */
 function pinnedAgents(): Set<string> {
@@ -1160,7 +1210,10 @@ export function providerCatalog(): CatalogEntry[] {
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
-      multi: kind === 'openrouter' || kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio',
+      // Codex keeps each account in its own CODEX_HOME; Antigravity's extra accounts need a shared server (its wrapper
+      // mounts the account's folder over ~/.gemini), see accountProblem.
+      multi: kind === 'openrouter' || kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio' || kind === 'codex' || (kind === 'antigravity' && (DEMO || perPerson())),
+      ...(kind === 'codex' || kind === 'antigravity' ? { account: true } : {}),
     };
   });
   const pins = pinnedAgents();

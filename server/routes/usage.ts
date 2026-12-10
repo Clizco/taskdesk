@@ -5,7 +5,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { SOURCES, VENDORS, detectPlan, feeRows, googlePlanOf, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
-import { codexPlan, listProviders } from '../providers.ts';
+import { accountOf, codexPlan, listProviders } from '../providers.ts';
 import { kitJson } from '../kit.ts';
 import { googlePlan } from '../../kit/lib/plans.mjs';
 import { planTokenOf } from '../accounts.ts';
@@ -49,10 +49,16 @@ async function engineSubs(ctx: Ctx, all: boolean): Promise<Sub[]> {
   const nameOf = (p: string | null) => (p ? (getPerson(p)?.name ?? p) : null);
   const jobs: Promise<Sub | null>[] = [];
   for (const p of people) {
-    if (kinds.has('codex'))
+    if (kinds.has('codex')) {
       jobs.push(
         codexPlan(p).then((plan) => (plan ? { id: `openai:${p ?? 'me'}`, vendor: 'openai', label: p ? `${nameOf(p)} · Codex` : 'Codex', ...(p ? { owner: p } : {}), plan } : null)),
       );
+      // Every other Codex account (providers.ts accountOf) is a plan of its own.
+      for (const c of listProviders().filter((x) => x.kind === 'codex' && accountOf(x)))
+        jobs.push(
+          codexPlan(p, accountOf(c)).then((plan) => (plan ? { id: `openai:${p ?? 'me'}:${c.id}`, vendor: 'openai', label: p ? `${nameOf(p)} · ${c.name}` : c.name, ...(p ? { owner: p } : {}), plan } : null)),
+        );
+    }
     if (kinds.has('antigravity'))
       jobs.push(
         googlePlanOf(p ?? '', async () => {

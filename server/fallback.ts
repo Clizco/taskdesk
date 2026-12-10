@@ -46,6 +46,15 @@ export { byRoom, roomOf } from '../web/suborder.ts';
 
 export type Candidate = { id: string; ready: boolean };
 
+/**
+ * Like Claude's accounts: a task whose Codex or Antigravity account is out moves to the next account of the same kind
+ * first (in the given order), then to the other subscriptions. `kind`: the kind of the provider it leaves.
+ */
+export function sameKindFirst<T extends { kind: string }>(subs: T[], kind: string | undefined): T[] {
+  if (!kind) return subs;
+  return [...subs.filter((p) => p.kind === kind), ...subs.filter((p) => p.kind !== kind)];
+}
+
 /** The subscriptions a limited task may move to, in the given order: ready, not `from`, not limited. */
 export function rankFallbacks(from: string, ordered: Candidate[], limited: (id: string) => boolean): string[] {
   return ordered.filter((c) => c.id !== from && c.ready && !limited(c.id)).map((c) => c.id);

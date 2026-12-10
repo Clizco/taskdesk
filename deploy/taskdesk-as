@@ -4,7 +4,7 @@
 # The user taskdesk runs it through sudo (deploy/sudoers-taskdesk-as → /etc/sudoers.d/taskdesk-as, NOPASSWD, no
 # SETENV). scripts/add-person.sh adds people to /etc/taskdesk/people.allow (and people.sudo with --sudo).
 #
-#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...>
+#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--account ID] -- <argv...>
 #   taskdesk-as attach <unit> <offset>
 #   taskdesk-as stop <unit> [--signal TERM|KILL]
 #   taskdesk-as status <unit>
@@ -31,6 +31,11 @@
 #         becomes an attach to it as the person. When the service restarts, the session keeps running, and
 #         `attach <unit> <offset>` connects again (everything the relay still has after <offset> comes first; exit 75:
 #         no relay there or the offset is gone). The relay's frames are described in taskdesk-relay.mjs.
+# --account ID  (modes codex, agy, pty) another sign-in of the person for that agent, ^[a-z0-9]+(-[a-z0-9]+)*$, at most
+#         40 characters. codex: CODEX_HOME=<home>/.codex-accounts/<ID> (made by the person's own process). agy: the
+#         account's folder ($ACCOUNTS/<person>/<ID>, made here: root-owned parent, the folder the person's own) is mounted
+#         over <home>/.gemini for this unit only, so HOME and every other file stay the person's own. pty (the sign-in
+#         terminal): both. Antigravity has no setting for its folder (only $HOME/.gemini), hence the mount.
 # --secrets N  the first N lines of stdin are K=V secrets (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, GH_TOKEN,
 #         CODEX_API_KEY, TASKDESK_MCP_TOKEN; for the modes agy and acp-* also the agent's own API key: a name that ends
 #         in _KEY or _TOKEN and is not one of the reserved prefixes, the same rule as server/loginmethods.ts agentEnvOk). They go into the child's environment only: never into argv or unit properties (`ps` and `systemctl show` are
@@ -52,10 +57,13 @@ NODE=/usr/bin/node
 if [ -x "$RELAY_BIN" ]; then RELAY_CMD=("$RELAY_BIN"); else RELAY_CMD=("$NODE" "$RELAY"); fi
 SUDO_LIST=/etc/taskdesk/people.sudo
 AGENTS=/usr/local/lib/taskdesk-agents
+# Antigravity's other sign-ins (--account): $ACCOUNTS/<person>/<id>. install-server.sh makes it and adds it to the
+# service's ReadWritePaths (the wrapper runs in the service's mount namespace, where /var is read-only).
+ACCOUNTS=/var/lib/taskdesk-accounts
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
 usage() {
-  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
+  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] [--account ID] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
 }
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
@@ -201,7 +209,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box= relay=0
+cwd=$home secrets=0 term=xterm-256color box= relay=0 account=''
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -240,6 +248,12 @@ while [ $# -gt 0 ]; do
           [[ $k =~ ^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|MAX_THINKING_TOKENS|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|FORCE_COLOR|NO_COLOR)$ ]] || die "--env key not allowed: $k"
           envs+=(-E "$k=$v") ;;
       esac
+      ;;
+    --account)
+      [ $# -ge 2 ] || usage
+      account=$2; shift 2
+      case "$mode" in codex|agy|pty) ;; *) die "--account is for the modes codex, agy and pty" ;; esac
+      [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
       ;;
     --relay)
       shift
@@ -411,9 +425,31 @@ run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
 run+=("${envs[@]}")
 
+# Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a mount over ~/.gemini.
+if [ -n "$account" ] && { [ "$mode" = agy ] || [ "$mode" = pty ]; }; then
+  # The mount point is made by the person (never root in their home: a link there would lead root elsewhere).
+  [ -e "$home/.gemini" ] || [ -L "$home/.gemini" ] || setpriv --reuid="$uid" --regid="$uid" --init-groups -- /bin/mkdir -m 0700 -- "$home/.gemini" \
+    || die "cannot make $home/.gemini"
+  [ -d "$home/.gemini" ] && [ ! -L "$home/.gemini" ] && [ "$(stat -c %u -- "$home/.gemini")" = "$uid" ] || die "$home/.gemini must be the person's own folder"
+  # Root-owned up to the person's folder, so nobody can swap the account folder for a link between the check and the mount.
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  src=$ACCOUNTS/$person/$account
+  [ -e "$src" ] || [ -L "$src" ] || install -d -m 0700 -o "$person" -g "$person" "$src"
+  [ -d "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %u -- "$src")" = "$uid" ] || die "$src must be the person's own folder"
+  run+=(-p "BindPaths=$src:$home/.gemini")
+fi
+if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
+  run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
+fi
+
 child=("$exe")
 [ "$mode" = pty ] && child+=(-l)
 child+=("$@")
+# Codex wants its folder to exist: the person's own process makes it.
+# shellcheck disable=SC2016  # expanded inside the unit, not here
+if [ -n "$account" ] && { [ "$mode" = codex ] || [ "$mode" = pty ]; }; then
+  child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
+fi
 
 if [ "$secrets" -gt 0 ]; then
   child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "$agent_secrets" "${child[@]}")

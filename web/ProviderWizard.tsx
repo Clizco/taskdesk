@@ -230,7 +230,9 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           </div>
           <p className="acct-note">
             {entry.multi && existingOf(entry, providers).length
-              ? tr('You have {n} of these already; this one is added next to it.', { n: existingOf(entry, providers).length })
+              ? entry.account
+                ? tr('You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, tasks go on with the other.', { n: existingOf(entry, providers).length })
+                : tr('You have {n} of these already; this one is added next to it.', { n: existingOf(entry, providers).length })
               : tr('The name shows in the model picker and on every task that runs on it.')}
           </p>
         </div>

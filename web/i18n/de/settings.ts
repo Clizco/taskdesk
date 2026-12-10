@@ -503,6 +503,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "More coding agents (ACP) · M": "Weitere Coding-Agenten (ACP) · M",
   "Show more ({n})": "Mehr zeigen ({n})",
   "You have {n} of these already; this one is added next to it.": "Davon hast du schon {n}; dieser kommt dazu.",
+  "You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, tasks go on with the other.": "Davon hast du schon {n}; dies ist ein weiteres Konto. Melde dich gleich mit einem anderen Login an: Erreicht ein Konto sein Limit, laufen Aufgaben mit dem anderen weiter.",
   "The name shows in the model picker and on every task that runs on it.": "Der Name steht in der Modellauswahl und bei jeder Aufgabe, die darauf läuft.",
   "{name} is ready. New tasks can run on it: pick it in the model picker.": "{name} ist bereit. Neue Aufgaben können darauf laufen: Wähle es in der Modellauswahl.",
   "{name} is not installed on this server. Run this once as root (the pinned version), then check again:": "{name} ist auf diesem Server nicht installiert. Führe das einmal als root aus (die festgelegte Version) und prüfe dann erneut:",
