@@ -60,7 +60,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: brew install xcodegen
+      # A team Mac's CI user does not own Homebrew: xcodegen is installed there already.
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Boot the simulator while the app builds
         # Booting takes minutes on a fresh runner; the tests and shots below then find it ready.
         run: |

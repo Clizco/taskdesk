@@ -5,13 +5,17 @@ The organization has 5 macOS runners on GitHub for all its repositories, and an 
 
 ## How it works
 
-- **The Mac** (`mac-setup.sh`): a self-hosted runner with the labels `td-mac` and `td-mac-<name>` in `~/ci-runner`.
-  - `job-guard.sh` (the runner's job-started hook) lets only `ios.yml` from master run (`push`, `workflow_dispatch`,
-    `schedule`). The repository is public: a job from a pull request (a fork's code) never runs on a
-    person's Mac.
-  - `gate.sh` (launchd, every 2 min) runs the runner only on AC power, with at least 15% free memory and Xcode with an iOS
-    simulator. It never
-    stops the runner while a job runs.
+- **The Mac**: a self-hosted runner with the labels `td-mac` and `td-mac-<name>`. `mac-setup.sh` registers it;
+  `mac-root-setup.sh` (once, with the person's password) makes it safe to run:
+  - Jobs run as `tdci`, a hidden standard user with no access to the person's home, Keychain or tokens.
+  - The runner lives in `/usr/local/td-ci`, owned by root: a job cannot change the guard, the gate or the runner's
+    settings. Only `_work` and `_diag` belong to `tdci`. The runner does not update itself (`disableUpdate`); a new
+    version comes by running the two scripts again.
+  - `job-guard.sh` (the runner's job-started hook) lets only `ios.yml` from master run (`push`,
+    `workflow_dispatch`, `schedule`). The repository is public: a job from a pull request (a fork's code) never
+    runs on a person's Mac. `job-done.sh` shuts the simulators down after each job.
+  - `gate.sh` (root LaunchDaemon, every 2 min) runs the runner only on AC power, with at least 15% free memory and
+    an iOS simulator. It never stops the runner while a job runs.
 - **The server** (`status.sh`, a systemd user timer from `setup.sh`, every 2 min) sets the label
   `mac-runner:ready` on the merge queue's status issue (#975) while a `td-mac` runner is online and idle.
 - **ios.yml**: a short `pick` job reads that label (no secret) and runs the build on `td-mac`, else on GitHub's
@@ -24,9 +28,14 @@ the signing keys: they stay on GitHub's runners.
 
 - Server (once, as the user whose gh login runs the merge queue): a fine-grained token for this repository only,
   Administration read and write, in the key store as `GH_RUNNER_ADMIN_TOKEN`; then `scripts/mac-runners/setup.sh`.
-- Each Mac: Xcode with the iOS simulator (`sudo xcodebuild -license accept`, `xcodebuild -downloadPlatform iOS`)
-  and Homebrew. Then run `scripts/mac-runners/mac-setup.sh <name> <tailnet-ip>` on the Mac with a registration
-  token on stdin (`gh api -X POST repos/taskdeskdev/taskdesk/actions/runners/registration-token --jq .token` with
-  `GH_RUNNER_ADMIN_TOKEN`; it is valid for one hour).
-- Remove a Mac: `cd ~/ci-runner && ./svc.sh uninstall && ./config.sh remove --token <removal token>`, and unload
-  `~/Library/LaunchAgents/dev.taskdesk.ci-runner-gate.plist`.
+- Each Mac:
+  1. Xcode 26.6 (the version GitHub's macos-26 image and Depot use) as `/Applications/Xcode-26.6.app`, from the
+     Apple Developer downloads (the App Store has only the newest, which may need a newer macOS).
+  2. `scripts/mac-runners/mac-setup.sh <name> <tailnet-ip>` as the person, with a registration token on stdin
+     (`gh api -X POST repos/taskdeskdev/taskdesk/actions/runners/registration-token --jq .token` with
+     `GH_RUNNER_ADMIN_TOKEN`; valid for one hour).
+  3. `sudo bash scripts/mac-runners/mac-root-setup.sh`: Xcode license and first launch, the iOS simulator, the user
+     `tdci`, the runner and gate as root-owned LaunchDaemons.
+- Remove a Mac: `sudo launchctl bootout system/dev.taskdesk.ci-runner-gate`, `sudo launchctl bootout
+  system/dev.taskdesk.ci-runner`, delete both plists in `/Library/LaunchDaemons`, remove the runner in the repository's
+  settings (Actions › Runners), then `sudo rm -rf /usr/local/td-ci` and `sudo sysadminctl -deleteUser tdci`.

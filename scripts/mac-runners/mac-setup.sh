@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run on a team Mac (as the signed-in user) to make it a CI runner for iOS (README.md):
+# Run on a team Mac (as the signed-in user) to register it as a CI runner for iOS (README.md); then, once with the
+# person's password, mac-root-setup.sh moves it to its own user. Usage:
 #   scripts/mac-runners/mac-setup.sh <name> <tailnet-ip>   with the registration token on stdin
 # Needs Xcode (with the iOS simulator) and Homebrew. Installs into ~/ci-runner: the runner (pinned, hash checked),
 # a job guard and a gate (launchd, every 2 min: runs only on AC power with >= 15% free memory, never stops mid-job).
