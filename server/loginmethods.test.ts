@@ -8,7 +8,8 @@ import { AGENTS } from './acpagents.ts';
 
 const computer = { server: false, shared: false };
 const single = { server: true, shared: false };
-const shared = { server: true, shared: true };
+const shared = { server: true, shared: true, agentKeys: true };
+const oldWrapper = { server: true, shared: true };
 const ids = (l: { id: string }[]) => l.map((m) => m.id);
 
 test('Claude: claude.ai, Console, SSO on a computer; none on a server (an admin adds accounts there)', () => {
@@ -33,10 +34,11 @@ test('Codex: ChatGPT in the browser only on a computer, a device code everywhere
   assert.deepEqual(ids(loginMethodsOf({ kind: 'codex' }, computer, { codex: null })), ['key']);
 });
 
-test('Antigravity: Google sign-in; the Gemini API key only where the agent gets its env (not a shared server)', () => {
+test('Antigravity: Google sign-in and the Gemini API key, also on a shared server (a secret through the wrapper)', () => {
   assert.deepEqual(ids(loginMethodsOf({ kind: 'antigravity' }, computer, { agy: 'agy login' })), ['google', 'gemini-key']);
   assert.deepEqual(ids(loginMethodsOf({ kind: 'antigravity' }, single, { agy: 'agy login' })), ['google', 'gemini-key']);
-  assert.deepEqual(ids(loginMethodsOf({ kind: 'antigravity' }, shared, { agy: 'agy login' })), ['google']);
+  assert.deepEqual(ids(loginMethodsOf({ kind: 'antigravity' }, shared, { agy: 'agy login' })), ['google', 'gemini-key']);
+  assert.deepEqual(ids(loginMethodsOf({ kind: 'antigravity' }, oldWrapper, { agy: 'agy login' })), ['google']);
   assert.equal(loginMethodsOf({ kind: 'antigravity' }, computer, {}).find((m) => m.id === 'gemini-key')?.keyName, 'AGENT_ANTIGRAVITY_GEMINI_API_KEY');
 });
 
@@ -48,12 +50,13 @@ test('OpenRouter: the PKCE sign-in and a key; custom endpoints a key unless keyl
   assert.deepEqual(loginMethodsOf({ kind: 'lmstudio' }, computer), []);
 });
 
-test('ACP agents: their sign-in in a terminal, the agent\'s own methods, their key env (not on a shared server)', () => {
+test('ACP agents: their sign-in in a terminal, the agent\'s own methods, their key env (also on a shared server)', () => {
   const kiro = loginMethodsOf({ kind: 'acp', agent: 'kiro' }, computer, { acp: "'kiro-cli' 'login'", acpStart: "'kiro-cli' 'acp'" });
   assert.deepEqual(ids(kiro), ['login', 'key']);
   assert.equal(kiro[0].kind, 'terminal');
   assert.equal(kiro[1].keyName, 'AGENT_KIRO_KIRO_API_KEY');
-  assert.deepEqual(ids(loginMethodsOf({ kind: 'acp', agent: 'kiro' }, shared, { acp: "'kiro-cli' 'login'" })), ['login']);
+  assert.deepEqual(ids(loginMethodsOf({ kind: 'acp', agent: 'kiro' }, shared, { acp: "'kiro-cli' 'login'" })), ['login', 'key']);
+  assert.deepEqual(ids(loginMethodsOf({ kind: 'acp', agent: 'kiro' }, oldWrapper, { acp: "'kiro-cli' 'login'" })), ['login']);
   const auth = acpAuthMethods({ authMethods: [{ methodId: 'cli', name: 'Log in', type: 'terminal', args: ['--login'] }, { id: 'key', name: 'API key', type: 'env_var', vars: [{ name: 'OPENCODE_API_KEY' }] }] });
   const oc = loginMethodsOf({ kind: 'acp', agent: 'opencode' }, computer, { acp: "'opencode' 'auth' 'login'", acpStart: "'opencode' 'acp'", acpAuth: auth });
   assert.deepEqual(oc.map((m) => [m.id, m.kind]), [['login', 'terminal'], ['acp:cli', 'terminal'], ['acp:key:OPENCODE_API_KEY', 'key']]);

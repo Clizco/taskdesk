@@ -138,6 +138,18 @@ export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boole
   return true;
 }
 
+/**
+ * A card the agent replaces with a newer one in the same turn, before the person wrote anything after it: a draft of
+ * the same question (seen 2026-12-10: three mail cards in 15 s, one with stray options, one with none). It leaves the
+ * chat instead of staying as a folded "Replaced by a newer card", so the person sees the question once. A card the
+ * person already had a message after (they looked, then the agent asked anew) stays folded as before.
+ */
+export function replacedUnseen(events: ChatEvent[], ask: { id: string }): boolean {
+  const from = events.findIndex((e) => e.id === ask.id);
+  if (from < 0) return false;
+  return !events.slice(from + 1).some((e) => e.kind === 'user' && !e.hidden && e.by !== 'system' && e.by !== 'orchestrator');
+}
+
 /** ask_user's answer when `cardBeforeAnswer` holds (once per turn). */
 export const answerFirst = (who: string) =>
   `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the chat is the full record; the card then sums it up). Then, only if you still need ${who}'s decision, call ask_user again.`;

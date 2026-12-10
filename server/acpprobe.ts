@@ -45,12 +45,13 @@ export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, 
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');
-    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), ...(o.unit ? { unit: o.unit } : {}) }) as RunAsChild;
+    // `o.env`: the person's own key for this agent (providers.ts agentKeyEnv), a secret on stdin, never argv.
+    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), ...(o.unit ? { unit: o.unit } : {}), ...(o.env ? { secrets: o.env } : {}) }) as RunAsChild;
   }
   const bin = acpBin(spec);
   if (!bin) throw new Error(notInstalled(spec));
   const base = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH|^OPENAI_/.test(k))) as Record<string, string>;
-  // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv), only here: the wrapper passes none.
+  // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv).
   const env = { ...base, ...agentEnv(spec, base.PATH ?? ''), ...(o.env ?? {}) };
   return spawn(bin, args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
 }

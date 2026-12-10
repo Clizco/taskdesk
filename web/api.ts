@@ -206,7 +206,16 @@ export type Account = {
   active: boolean;
   expired: boolean;
   /** `noFiveHour`: only a weekly limit (e.g. Claude Ultra): no 5-hour bar. */
-  usage: { fiveHour: UsageWindow | null; sevenDay: UsageWindow | null; at: number; noFiveHour?: boolean } | null;
+  usage: {
+    fiveHour: UsageWindow | null;
+    sevenDay: UsageWindow | null;
+    at: number;
+    noFiveHour?: boolean;
+    /** Weekly limits of one model (e.g. Fable); `capPct`: its share of the weekly limit. */
+    scoped?: (UsageWindow & { label: string; capPct?: number })[];
+    /** Extra usage: money in minor units (cents); null = not known. */
+    extra?: { enabled: boolean; reason: string | null; usedMinor: number | null; limitMinor: number | null; currency: string | null; canBuy: boolean | null; canToggle: boolean | null };
+  } | null;
   source: 'live' | 'cached' | 'none';
   /** Server mode: the account hit its usage limit; new tasks skip it until then (ms). */
   limitedUntil?: number | null;
@@ -301,7 +310,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget';
-export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
+export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
@@ -630,6 +639,9 @@ const rawApi = {
   // The Inbox's search (docs/inbox.md "Search"): known threads over whole threads, and each Gmail and Slack channel's own search.
   inboxSearch: (q: string) => call<InboxSearchResult>('GET', `/api/inbox/search?q=${encodeURIComponent(q)}`),
   inboxOpen: (source: string, ext: string) => call<InboxThread>('POST', '/api/inbox/open', { source, ext }),
+  // New mail (C, MailCompose.tsx): the people of the synced mail, and the person's own Send of a new Gmail thread.
+  inboxContacts: () => call<{ contacts: import('./mailcompose.ts').Contact[] }>('GET', '/api/inbox/contacts'),
+  inboxCompose: (mail: { key?: string; source: string; to: string; cc?: string; bcc?: string; subject?: string; text: string }) => call<{ ok: boolean; messageId?: string; url?: string; to?: string[]; thread?: InboxThread }>('POST', '/api/inbox/compose', mail),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
   todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
@@ -934,6 +946,8 @@ export type ServerUpdate = {
 };
 /** The running code and how far it is behind (server/serverversion.ts `VersionInfo`). */
 export type VersionInfo = {
+  /** The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
+  version?: string;
   commit?: string;
   at?: number;
   behind?: { commits: number; days: number; latest: string; stale: boolean; checkedAt: number };

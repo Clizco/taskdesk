@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, asksQuestion, cardBeforeAnswer, closedNote, commandNotShown, commandsLeft, leftNote, sudoCardError, usesSudo } from './asks.ts';
+import { afterCardCommand, answerNote, asksQuestion, cardBeforeAnswer, closedNote, commandNotShown, commandsLeft, leftNote, replacedUnseen, sudoCardError, usesSudo } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -147,4 +147,20 @@ test('commandNotShown: a card that asks to run a command it never shows', () => 
   const older = [ev('assistant', '```bash\ntaskdesk restart\n```', 'a0'), ev('user', 'ok', 'u2')];
   assert.match(commandNotShown(older, card, 'Alex') ?? '', /shows none/, 'only text since the last message counts');
   assert.equal(commandNotShown(base, { question: 'Merge the PR?' }, 'Alex'), null, 'no command named');
+});
+
+test('replacedUnseen: a card the agent replaces before the person wrote anything after it leaves the chat', () => {
+  const ask = (id: string, at: number) => ({ id, at, kind: 'ask', question: 'Connect your mail and calendar?', options: [], links: [], commands: [] }) as unknown as ChatEvent;
+  const user = (id: string, at: number, by = 'person') => ({ id, at, kind: 'user', text: 'Later', by, mode: 'continue' }) as unknown as ChatEvent;
+  const tool = (id: string, at: number) => ({ id, at, kind: 'tool', name: 'Bash', summary: '', input: '' }) as unknown as ChatEvent;
+  // Three drafts in one turn: the first two go.
+  const turn = [user('u1', 1), ask('a1', 2), tool('t1', 3), ask('a2', 4)];
+  assert.equal(replacedUnseen(turn, { id: 'a1' }), true);
+  // Taskdesk's own notes and the orchestrator's answers are not the person.
+  assert.equal(replacedUnseen([...turn, user('s1', 5, 'system'), user('o1', 6, 'orchestrator')], { id: 'a1' }), true);
+  // The person wrote after it: it stays folded in the chat.
+  assert.equal(replacedUnseen([ask('a1', 2), user('u2', 3), ask('a2', 4)], { id: 'a1' }), false);
+  // A message the person took back does not count.
+  assert.equal(replacedUnseen([ask('a1', 2), { ...user('u2', 3), hidden: 'cancelled' } as ChatEvent, ask('a2', 4)], { id: 'a1' }), true);
+  assert.equal(replacedUnseen(turn, { id: 'gone' }), false);
 });

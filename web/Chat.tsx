@@ -2107,6 +2107,13 @@ export function Chat(props: {
     [events, live],
   );
 
+  // Between turns (status working, not busy): a message no turn has picked up yet (a new task, a reply while the
+  // placement decides) is a turn starting; after the agent's own text it is the orchestrator deciding.
+  const turnStarting = useMemo(() => {
+    const last = [...(events ?? [])].reverse().find((e) => !e.hidden && (e.kind === "user" || e.kind === "assistant" || e.kind === "ask" || e.kind === "done" || e.kind === "tool"));
+    return !last || last.kind === "user";
+  }, [events]);
+
   // The turn answers an "Explain" click: the open card stays below, the label says what runs.
   const explaining = useMemo(() => {
     const last = [...(events ?? [])].reverse().find((e): e is Ev<"user"> => e.kind === "user" && e.by !== "system");
@@ -2271,7 +2278,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">{task.placeWait ? tr("Waiting for room…") : tr("Waiting for the orchestrator…")}</span>
+            <span className="muted">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
           </div>
         )}
     </>

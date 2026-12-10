@@ -115,6 +115,8 @@ import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from 
 import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
+import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { MailCompose } from "./MailCompose.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
@@ -156,6 +158,8 @@ type DesktopUpdater = {
   setUpdateChannel?: (c: UpdateChannel) => Promise<UpdateChannel | null>;
   updateProgress?: () => Promise<UpdateFeed | null>;
   onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
+  /** This app's version as a person reads it, "0.3.3 (build 195)" (electron/appversion.cjs). */
+  appVersion?: () => Promise<{ version: string; build: number | null; label: string } | null>;
 };
 const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
 const macUpdater = () => desktopUpdater()?.updateNow;
@@ -174,7 +178,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { behindLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
@@ -1146,6 +1150,11 @@ export function App() {
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
   const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
+  // The desktop app's own version (Settings › Care › Version), the same name as the server's: "0.3.3 (build 195)".
+  const [desktopVersion, setDesktopVersion] = useState<{ version: string; build: number | null } | null>(null);
+  useEffect(() => {
+    desktopUpdater()?.appVersion?.().then((v) => setDesktopVersion(v ?? null)).catch(() => {});
+  }, []);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -4106,6 +4115,16 @@ export function App() {
         run: installMacApp,
       },
       {
+        // Extra usage and free limit resets have no API: they are on claude.ai's usage page (default browser).
+        id: "claude-more-usage",
+        label: tr("Get more Claude usage…"),
+        group: "AI",
+        keys: undefined,
+        when: true,
+        hint: tr("claude.ai › Settings › Usage: extra usage and limit resets"),
+        run: () => void window.open("https://claude.ai/settings/usage", "_blank", "noreferrer"),
+      },
+      {
         id: "report-bug",
         label: task ? tr("Report a bug in this task…") : tr("Report a bug…"),
         group: "Taskdesk",
@@ -5149,6 +5168,20 @@ export function App() {
                       )}
                     </SetRow>
                   )}
+                  {(() => {
+                    // One version name on every platform (docs/RELEASING.md, "Version names"): the server's (or this
+                    // computer's) Taskdesk with the commit it runs, and this desktop app's with its build.
+                    const v = server ? srvUpdate?.version : localVersion;
+                    const running = serverVersionLabel(v?.version, v?.commit);
+                    const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
+                    if (!running && !app) return null;
+                    return (
+                      <SetRow label={tr("Version")} tip={tr("The Taskdesk version: the same on the server, the desktop app and the phone apps; the build counts up per platform")}>
+                        {running && <code>{server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })}</code>}
+                        {app && <code>{tr("Desktop app {version}", { version: app })}</code>}
+                      </SetRow>
+                    );
+                  })()}
                   {!server && localVersion?.channel && (
                     <ChannelPicker
                       value={localVersion.channel}
@@ -5550,7 +5583,11 @@ export function App() {
       .map((t) => ({ id: `pr-task:${t.id}`, label: t.title, group: "Tasks", hint: (t.prs ?? []).filter((p) => hasPr([p], pr)).join(", ") }));
   };
   const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
+  // ⌘K in the Inbox (inboxcommands.ts): the commands for the selected conversation come first, each with its key.
+  const paletteCommands = (): PaletteCommand[] =>
+    inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
   const runPalette = (id: string) => {
+    if (id.startsWith("inbox:")) return void window.dispatchEvent(new CustomEvent(INBOX_ACT, { detail: id.slice("inbox:".length) }));
     if (id.startsWith("pr-task:")) {
       const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
       if (!t) return;
@@ -6344,9 +6381,10 @@ export function App() {
           }}
         />
       )}
+      {inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {palette && (
         <CommandPalette
-          commands={commands}
+          commands={paletteCommands()}
           extra={paletteExtra}
           onRun={runPalette}
           onClose={() => setPalette(false)}

@@ -157,6 +157,8 @@ export function gmailThread(th, me, { any = false } = {}) {
     return {
       id: m.id,
       from: f.name || f.email,
+      // The sender's address: New mail's recipients come from the people the person mailed with.
+      ...(f.email.includes('@') ? { addr: f.email.slice(0, 200) } : {}),
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
       text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
@@ -873,6 +875,75 @@ async function sendSlack(s, c, { fetcher }) {
   return { messageId: j.ts, url }
 }
 
+// ---- a new mail (the Inbox's New mail, C): outside any thread, through the same Gmail send ----
+
+/** At most this many recipients in To, Cc and Bcc together. */
+export const MAX_RECIPIENTS = 100
+const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/
+
+/** The recipients the person typed in one field: each a plain address or "Name <address>", never the same address
+ *  twice across the fields (`seen`). Throws on one that is not an address. Pure. */
+function recipients(v, seen) {
+  const out = []
+  for (const a of splitAddresses(noBreaks(v))) {
+    const { name, email: e } = parseAddress(a)
+    if (!EMAIL.test(e)) throw new Error(`not a mail address: ${a.slice(0, 80)}`)
+    if (seen.has(e)) continue
+    seen.add(e)
+    // The name as typed, quoted when it has specials, as an RFC 2047 word when it is not plain ASCII.
+    const n = /</.test(a) && name && name.toLowerCase() !== e ? name.replace(/["\\]/g, '').slice(0, 200) : ''
+    out.push(!n ? e : /^[\x20-\x7e]*$/.test(n) ? `${/[(),.:;<>@[\]]/.test(n) ? `"${n}"` : n} <${e}>` : `${mimeWord(n)} <${e}>`)
+  }
+  return out
+}
+
+/** A new mail as Gmail's raw message: To, Cc, Bcc (Gmail delivers to Bcc and leaves the header out of what the others
+ *  get), the subject, the exact text. Gmail adds From (the account), Date and Message-ID. Pure, tested. */
+export function gmailNew(m) {
+  const seen = new Set()
+  const to = recipients(m?.to, seen)
+  const cc = recipients(m?.cc, seen)
+  const bcc = recipients(m?.bcc, seen)
+  if (!to.length) throw new Error('name who it goes to')
+  if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
+  const subject = noBreaks(m?.subject).slice(0, 500)
+  const body = String(m?.text ?? '')
+  const lines = [
+    `To: ${to.join(', ')}`,
+    ...(cc.length ? [`Cc: ${cc.join(', ')}`] : []),
+    ...(bcc.length ? [`Bcc: ${bcc.join(', ')}`] : []),
+    `Subject: ${mimeWord(subject)}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(body.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n'),
+  ]
+  const mime = lines.join('\r\n')
+  return { raw: Buffer.from(mime, 'utf8').toString('base64url'), mime, to, cc, bcc }
+}
+
+/** The person's New mail: {connector, account, to, cc?, bcc?, subject?, text}, sent as a new Gmail thread. */
+export async function composeMail(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  if (!String(s?.text ?? '').trim() && !String(s?.subject ?? '').trim()) return { ok: false, error: 'nothing to send' }
+  const c = s?.connector ? connectorsOf(dir)[s.connector] : null
+  if (adapterOf({ channel: 'email', ...s }, c) !== 'gmail') return { ok: false, unsupported: true, error: c ? `cannot send through ${c.recipe ?? s.connector}` : `no connector ${s?.connector ?? ''}` }
+  let mail
+  try {
+    mail = gmailNew(s)
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const me = String((await getJson(fetcher, `${GMAIL}/profile`, token)).emailAddress ?? s.account ?? '').toLowerCase()
+    const sent = await posted(() => getJson(fetcher, `${GMAIL}/messages/send`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ raw: mail.raw }) }))
+    return { ok: true, messageId: sent.id, threadId: sent.threadId, url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(me)}#all/${sent.threadId ?? sent.id}`, to: [...mail.to, ...mail.cc, ...mail.bcc] }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+}
+
 /** One Send: {channel, connector, account, text, ext (Gmail thread) | channelId + threadTs (Slack), to?}. */
 export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   // A forward may go without a note of its own.
@@ -1146,6 +1217,7 @@ export async function fetchThread(a, { fetcher = fetch, dir = CONFIG_DIR } = {})
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
+  if (input?.compose) return composeMail(input.compose, { fetcher, dir })
   if (input?.mirror) return mirrorAction(input.mirror, { fetcher, dir })
   if (input?.mail) return readMail(input.mail, { fetcher, dir })
   if (input?.gmail) return gmailAction(input.gmail, { fetcher, dir })

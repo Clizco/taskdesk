@@ -183,6 +183,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
   // the click (InboxPage.tsx).
   inboxSend: { what: () => t("Sent a message"), why: () => t("It went out already.") },
+  inboxCompose: { what: () => t("Sent a new mail"), why: () => t("It went out already.") },
   inboxResearch: { what: () => t("Asked the agent for research and a draft"), why: MESSAGE },
   inboxStudyStyle: { what: () => t("Started a study of your writing style"), why: () => t("The agent already works on it.") },
   inboxRemoveSource: { what: () => t("Removed a channel"), why: () => t("Its conversations went with it; add the channel again to read them.") },
@@ -227,7 +228,7 @@ export const AT_CLICK = [
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",

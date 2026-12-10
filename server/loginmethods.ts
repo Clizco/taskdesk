@@ -67,8 +67,11 @@ export function acpAuthMethods(init: unknown): AcpAuthMethod[] {
 }
 
 /** Where Taskdesk runs: `server` (no browser on this machine for a localhost callback), `shared` (several people:
- *  keys in the token store, agents through the run-as wrapper, which passes no agent key env). */
-export type MethodPlace = { server: boolean; shared: boolean };
+ *  keys in the token store, agents through the run-as wrapper, which passes an agent's own key as a secret). */
+export type MethodPlace = { server: boolean; shared: boolean; agentKeys?: boolean };
+/** An agent's own key can reach it here: always on a computer or a one-person server; on a shared server when the
+ *  run-as wrapper passes it (runas.ts wrapperHasAgentKeys). */
+const agentKeysHere = (place: MethodPlace) => !place.shared || !!place.agentKeys;
 /** The resolved sign-in commands of one provider (providers.ts). */
 export type MethodCommands = {
   /** Claude: the command per method (accounts.ts accountLoginCommand); missing on a server. */
@@ -110,8 +113,8 @@ export function loginMethodsOf(p: { kind: string; agent?: string; key?: string; 
   if (p.kind === 'antigravity') {
     const out: LoginMethod[] = [];
     if (cmds.agy) out.push({ id: 'google', label: 'Sign in with Google', kind: 'browser', command: cmds.agy, hint: 'Your Google account and its Google AI plan.' });
-    // An agent key needs the agent's env, which the run-as wrapper does not pass on a shared server.
-    if (!place.shared) out.push({ id: 'gemini-key', label: 'Gemini API key', kind: 'key', keyName: agentStoreKey(p, 'GEMINI_API_KEY'), hint: 'A key from Google AI Studio, billed per use.', link: 'https://aistudio.google.com/apikey' });
+    // On a shared server the key is the person's own (token store) and reaches agy as a secret (runas.ts secretAllowed).
+    if (agentKeysHere(place)) out.push({ id: 'gemini-key', label: 'Gemini API key', kind: 'key', keyName: agentStoreKey(p, 'GEMINI_API_KEY'), hint: 'A key from Google AI Studio, billed per use.', link: 'https://aistudio.google.com/apikey' });
     return out;
   }
   if (p.kind === 'openrouter')
@@ -137,10 +140,10 @@ function acpMethods(p: { kind: string; agent?: string }, spec: AcpAgentSpec, pla
       const command = [cmds.acpStart, ...(m.args ?? []).map(quote)].join(' ');
       if (!out.some((x) => x.command === command)) out.push({ id: `acp:${m.id}`, label: m.name, kind: 'terminal', command, ...(m.description ? { hint: m.description } : {}) });
     }
-    if (m.type === 'env_var' && !place.shared)
+    if (m.type === 'env_var' && agentKeysHere(place))
       for (const v of m.vars ?? []) if (!out.some((x) => x.keyName === agentStoreKey(p, v))) out.push({ id: `acp:${m.id}:${v}`, label: m.name, kind: 'key', keyName: agentStoreKey(p, v), hint: m.description || `The agent gets it as ${v}; no sign-in needed.`, ...(m.link ? { link: m.link, linkFromAgent: true } : {}) });
   }
-  if (spec.keyEnv && !place.shared && !out.some((x) => x.keyName === agentStoreKey(p, spec.keyEnv!))) out.push({ id: 'key', label: `${spec.label} API key`, kind: 'key', keyName: agentStoreKey(p, spec.keyEnv), hint: `The agent gets it as ${spec.keyEnv}; no sign-in needed.`, ...(spec.docs ? { link: spec.docs } : {}) });
+  if (spec.keyEnv && agentKeysHere(place) && !out.some((x) => x.keyName === agentStoreKey(p, spec.keyEnv!))) out.push({ id: 'key', label: `${spec.label} API key`, kind: 'key', keyName: agentStoreKey(p, spec.keyEnv), hint: `The agent gets it as ${spec.keyEnv}; no sign-in needed.`, ...(spec.docs ? { link: spec.docs } : {}) });
   return out;
 }
 

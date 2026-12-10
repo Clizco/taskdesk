@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { macFocusFilter } from './macfocus.ts';
-import { attachBridgeClient, bridgeTaskSig, chromeBridgeOnline, verifyBridgeTaskSig } from './chromebridge.ts';
+import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -39,7 +39,7 @@ import { type Download, SEND_MAX, watchDownloads } from './browserdownloads.ts';
 import { PasskeyRelay } from './passkeyrelay.ts';
 import { UaPersona } from './uapersona.ts';
 import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
-import { type FillRequest, type FillResult, fillTab } from './loginfill.ts';
+import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
 import { cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 
@@ -496,7 +496,18 @@ function attachAgent(ws: WebSocket, getMux: () => CdpMux | null) {
 }
 
 /** Pipes a WebSocket to the Mac's Chrome over the tunnel's Unix socket (a real DevTools endpoint: one connection each). */
-async function attachMac(ws: WebSocket, sock: string) {
+/** Agents' plain DevTools pipes to the shared Taskdesk Chrome profile (the tunnel), and whose they are. Nothing on them
+ *  is scrubbed, so they end when that person's Chrome extension connects: login fills go through the extension then
+ *  (chromebridge.ts), and an older pipe must not see the values. */
+const tunnelAgents = new Map<WebSocket, string>();
+onChromeBridgeChange((person) => {
+  if (!chromeBridgeOnline(person).online) return;
+  for (const [ws, who] of tunnelAgents) if (who === (person ?? '')) ws.close(1012, 'Chrome connected with the extension: connect again');
+});
+
+async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = null) {
+  tunnelAgents.set(ws, person ?? '');
+  ws.on('close', () => tunnelAgents.delete(ws));
   // Listen before the first await: a client sends right after connecting, and a message without a listener is lost.
   let up: WebSocket | null = null;
   const early: string[] = [];
@@ -584,7 +595,7 @@ export async function startEndpoint(name: string, getMux: () => CdpMux | null, d
         if (person !== undefined && chromeBridgeOnline(person).online) {
           attachBridgeClient(person, ws, { taskId, label });
         } else if (macSock) {
-          void attachMac(ws, macSock);
+          void attachMac(ws, macSock, person ?? null);
         } else {
           ws.close(1013, 'Mac browser offline');
         }
@@ -3173,7 +3184,10 @@ export function setSensitive(ctx: Ctx | undefined, change: { sites?: unknown }) 
 // ---------------------------------------------------------------------------------------------------------------
 // Website logins (sitelogins.ts): the agent's own tab, and Taskdesk typing a login into it (loginfill.ts).
 
-export type TaskTab = { profile: string; targetId: string; url: string; title: string };
+/** `where`: the server browser (default) or the person's own Chrome on their computer (the extension bridge; then
+ *  `profile` is the bridge's person and `taskId` the task whose browser_mac connection holds the tab). `at`: when the
+ *  task's agent last used it. */
+export type TaskTab = { profile: string; targetId: string; url: string; title: string; where?: 'server' | 'computer'; taskId?: string; at?: number };
 
 /** The task's tab: the one its agent used last in the person's profile, or the newest of its tabs whose address
  *  contains `hint`. Null when the task has no open tab there. */
@@ -3189,9 +3203,9 @@ export async function taskTab(person: PersonId | null, taskId: string, hint?: st
     const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string; title: string; openerId?: string }[] }>('Target.getTargets');
     const pages = new Map(targetInfos.filter((t) => t.type === 'page').map((t) => [t.targetId, t]));
     const h = hint?.trim().toLowerCase();
-    for (const [id] of mine) {
+    for (const [id, tt] of mine) {
       const t = pages.get(id);
-      if (t && (!h || t.url.toLowerCase().includes(h))) return { profile: name, targetId: id, url: t.url, title: t.title };
+      if (t && (!h || t.url.toLowerCase().includes(h))) return { profile: name, targetId: id, url: t.url, title: t.title, where: 'server', at: tt.at };
     }
     // A tab one of its pages opened and nobody claimed yet (a popup from before a restart of the service): the task's
     // too, through the opener chain. It becomes the task's from now on.
@@ -3200,7 +3214,7 @@ export async function taskTab(person: PersonId | null, taskId: string, hint?: st
       if (openerTask(t.targetId, (x) => pages.get(x)?.openerId, (x) => tabTask(name, x).task) !== taskId) continue;
       if (h && !t.url.toLowerCase().includes(h)) continue;
       claimTab(name, t.targetId, taskId);
-      return { profile: name, targetId: t.targetId, url: t.url, title: t.title };
+      return { profile: name, targetId: t.targetId, url: t.url, title: t.title, where: 'server', at: Date.now() };
     }
     return null;
   } finally {
@@ -3227,6 +3241,39 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
   } finally {
     client.close();
   }
+}
+
+/** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
+ *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
+export const TUNNEL_NO_FILL =
+  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Your computer). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+
+/**
+ * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
+ * person's own Chrome through the extension bridge: only a tab of this task's browser_mac connection), or neither:
+ * the tab the agent used last of the two. Throws with the reason when the computer was asked for and cannot be used.
+ */
+export async function loginTab(person: PersonId | null, taskId: string, hint?: string, where?: 'server' | 'computer'): Promise<TaskTab | null> {
+  const server = where === 'computer' ? null : await taskTab(person, taskId, hint);
+  if (where === 'server') return server;
+  const key = isMultiplayer() ? person : null;
+  let computer: TaskTab | null = null;
+  if (chromeBridgeOnline(key).online) {
+    const t = await bridgeTaskTab(key, taskId, hint).catch(() => null);
+    if (t) computer = { profile: key ?? '', targetId: t.targetId, url: t.url, title: t.title, where: 'computer', taskId, at: t.at };
+  } else if (where === 'computer' || !server) {
+    // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
+    if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
+    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Your computer).');
+  }
+  return pickTab(server, computer, where);
+}
+
+/** Fills a login into the tab `loginTab` gave: the server browser's, or the person's own Chrome (chromebridge.ts). */
+export async function loginFillIn(profile: string, targetId: string, req: FillRequest, tab?: TaskTab): Promise<FillResult> {
+  if (tab?.where !== 'computer') return fillIn(profile, targetId, req);
+  if (!tab.taskId) throw new Error('No task for this tab.');
+  return bridgeFill(isMultiplayer() ? profile || null : null, tab.taskId, targetId, req);
 }
 
 /** Fills a login into a tab (the page checks its own address again). */

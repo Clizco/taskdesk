@@ -18,7 +18,7 @@ import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
-import { runAs } from './runas.ts';
+import { runAs, wrapperHasAgentKeys } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
@@ -363,11 +363,11 @@ function agentKey(p: { id?: string; kind: string; agent?: string }, key: string 
 }
 
 /** An agent's own API key as its env (ACP agents, Antigravity), when its provider keeps one and the key is stored:
- *  the store name mapped back to the agent's env var here, at the start, and nowhere else. Only on a computer or a
- *  one-person server: a shared server's run-as wrapper passes no agent env (its key names are not offered there,
- *  loginmethods.ts). Never logged, never in an event. */
+ *  the store name mapped back to the agent's env var here, at the start, and nowhere else. On a shared server the
+ *  person's own key (their token store), which the run-as wrapper hands over as a secret on stdin (runas.ts
+ *  secretAllowed). Never logged, never in an event, never argv. */
 export function agentKeyEnv(p: Provider, person: string | null | undefined): Record<string, string> | undefined {
-  if (perPerson() || (p.kind !== 'acp' && p.kind !== 'antigravity') || !p.key) return undefined;
+  if ((p.kind !== 'acp' && p.kind !== 'antigravity') || !p.key || (perPerson() && !wrapperHasAgentKeys())) return undefined;
   const env = agentEnvOf(p, p.key, p.agent ? authMethodsOf(p.agent, person) : []);
   if (!env) return undefined;
   const value = readKeyFor(p.key, person);
@@ -733,7 +733,8 @@ function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], perso
     let out = '';
     let child: ReturnType<typeof runAs>;
     try {
-      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+      // `env`: an agent's own key (agentKeyEnv), a secret on stdin.
+      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}) });
     } catch (e) {
       return resolve({ ok: false, out: (e as Error).message });
     }
@@ -981,7 +982,7 @@ const KIND_DOCS: Partial<Record<Kind, string>> = {
   lmstudio: 'https://lmstudio.ai/docs/developer',
 };
 
-const place = () => ({ server: isServer(), shared: perPerson() });
+const place = () => ({ server: isServer(), shared: perPerson(), agentKeys: perPerson() && wrapperHasAgentKeys() });
 const shq = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 /** An ACP agent's start (for an ACP terminal sign-in method: the agent's command plus the method's args). */
 function acpStart(spec: AcpAgentSpec): string | null {

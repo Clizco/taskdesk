@@ -10,6 +10,11 @@ export function adapterOf(src: { channel: string }, c: { recipe?: string } | nul
 export function inboxSyncCommand(): Promise<void>;
 export type SendInput = { channel: string; connector?: string; account?: string; text: string; ext?: string; channelId?: string; threadTs?: string | null; to?: string; /** Gmail: reply (sender only), all (default) or forward */ mode?: 'reply' | 'all' | 'forward'; /** Gmail: the message it answers or forwards */ msg?: string; cc?: string; /** forward: the numbers of the message's attachments to take along (default all) */ files?: number[]; /** Slack: the thread reply shows in the channel too */ broadcast?: boolean };
 export type SendResult = { ok: boolean; messageId?: string; url?: string; to?: string[]; error?: string; unsupported?: boolean; /** forward: attachments sent along */ files?: number; /** forward: attachments left out (too big) */ skipped?: string[] };
+export type ComposeInput = { connector?: string; account?: string; to: string; cc?: string; bcc?: string; subject?: string; text: string };
+export type ComposeResult = { ok: boolean; messageId?: string; threadId?: string; url?: string; to?: string[]; error?: string; unsupported?: boolean };
+export const MAX_RECIPIENTS: number;
+export function gmailNew(m: { to?: string; cc?: string; bcc?: string; subject?: string; text?: string }): { raw: string; mime: string; to: string[]; cc: string[]; bcc: string[] };
+export function composeMail(s: ComposeInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<ComposeResult>;
 export function sendReply(s: SendInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<SendResult>;
 export function gmailReply(th: unknown, me: string, text: string, to?: string, opts?: { mode?: 'reply' | 'all' | 'forward'; msg?: string; cc?: string; files?: { name: string; mime?: string; data: string }[] }): { raw: string; mime: string; to: string[]; cc: string[] };
 export function pickMessage(th: unknown, me: string, msg?: string): { id: string; payload?: unknown } | undefined;

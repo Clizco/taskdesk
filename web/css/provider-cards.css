@@ -19,7 +19,7 @@
 .pcard-pick > :not(kbd):not(.kbd-space) { grid-column: 2; }
 /* A page without numbers (the shared server's): no number column. */
 .pcard-pick:not(:has(> kbd, > .kbd-space)) { grid-template-columns: minmax(0, 1fr); }
-.pcard-pick:not(:has(> kbd, > .kbd-space)) > * { grid-column: 1; }
+.pcard-pick:not(:has(> kbd, > .kbd-space)) > :not(kbd):not(.kbd-space) { grid-column: 1; }
 .pcard-menu { position: absolute; top: 8px; right: 8px; }
 .pcard:has(.pcard-menu) .acct-head { padding-right: 30px; }
 .pcard-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-muted); }

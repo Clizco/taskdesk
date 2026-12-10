@@ -18,6 +18,17 @@ export const I = {
       <path d="M3 6h18M6 12h12M10 18h4" />
     </Svg>
   ),
+  // A drag handle (the subscription order in the Models page's provider list): two columns of three dots.
+  grip: () => (
+    <svg width={12} height={12} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.8" />
+      <circle cx="15" cy="6" r="1.8" />
+      <circle cx="9" cy="12" r="1.8" />
+      <circle cx="15" cy="12" r="1.8" />
+      <circle cx="9" cy="18" r="1.8" />
+      <circle cx="15" cy="18" r="1.8" />
+    </svg>
+  ),
   // The To-dos page's Display options (web/Issues.tsx, like Linear's): its button, the layout's List and Board, the
   // ordering's direction and the Title ordering.
   sliders: () => (

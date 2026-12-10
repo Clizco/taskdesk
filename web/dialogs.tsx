@@ -75,6 +75,10 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['A', 'Ask this conversation’s agent about it'],
     ['E', 'Archive (with its session)'],
     ['H', 'Later (with its session)'],
+    ['C', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'],
+    ['U', 'Mark read or unread (in the list)'],
+    ['⇧O', 'Open in Gmail or Slack'],
+    ['⌘K', 'Inbox commands for the selected conversation'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],
     ['R', 'Run now'],
@@ -191,6 +195,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧W', 'Keep awake'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
+    ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
@@ -310,6 +315,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
         <Bar label="5 h" w={usage.fiveHour} />
       )}
       <Bar label={tr('Week')} w={usage.sevenDay} />
+      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
     </span>
   );
 }
@@ -393,14 +399,14 @@ export function AccountSwitch({
   const [newEmail, setNewEmail] = useState<string | null>(null);
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
-  // Vendors in the one order of vendors.ts: ready ones first, then by name.
+  // Vendors in the one order of vendors.ts: Claude first (its own block), then ready ones, then by name.
   const others = vendorOrder(byVendor(providers.filter((p) => p.id !== 'claude')).map((s) => ({ id: s.vendor.id, label: s.vendor.label, ready: s.providers.some((p) => p.ready), list: s.providers }))).flatMap((s) => s.list);
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
-  const providersFirst = others.some((p) => p.ready) && !shownAccounts.some((a) => !a.expired);
   const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
   const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
   // The cards in the order they show; 1–9 and ↑ ↓ follow it. Adding is the head's button (A) and the Claude head's (N).
-  const rows: Row[] = providersFirst ? [...provRows, ...claudeRows] : [...claudeRows, ...provRows];
+  // Claude first (vendors.ts `vendorOrder`), then the other vendors.
+  const rows: Row[] = [...claudeRows, ...provRows];
   const canAddAccount = !!accounts && !server && !providersOnly;
 
   const loadProviders = useCallback(() => {
@@ -873,17 +879,8 @@ export function AccountSwitch({
             )}
           </>
         )}
-        {providersFirst ? (
-          <>
-            {providerBlock()}
-            {claudeBlock()}
-          </>
-        ) : (
-          <>
-            {claudeBlock()}
-            {providerBlock()}
-          </>
-        )}
+        {claudeBlock()}
+        {providerBlock()}
         {accounts && !rows.length && newEmail === null && (
           <div className="pcard pcard-empty">
             <span className="acct-note">{tr(NO_PROVIDER)}</span>

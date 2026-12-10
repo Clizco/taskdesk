@@ -121,3 +121,19 @@ People write differently in mail and in Slack, so every channel (channel + accou
 ## Keys
 
 J/K move, ↵ opens, `/` searches (see Search); in a thread ⌘↵ sends, R replies to the sender, ↵ or ⇧R replies to all, F forwards (mail), U marks it unread and goes back, A asks the conversation's agent (focuses its reply box), E done, H snooze (1–4), Esc back.
+
+## New mail
+
+Like Superhuman's compose: C in the Inbox (or the pencil in its header, or ⌘K › New mail) raises a panel from the bottom (about 150 ms, ease-out; none with reduced motion). `web/MailCompose.tsx`, pure rules in `web/mailcompose.ts` (tests `web/mailcompose.test.ts`).
+
+- From: with several Gmail channels a picker; the default is the channel the list is filtered to, else the first Gmail channel. A started draft keeps its channel.
+- To, Cc and Bcc (Cc Bcc shows the two) suggest the people of the synced mail as you type, most mailed first: whom the person wrote to counts most, then who wrote to them and who else was on the mail, never the person (`GET /api/inbox/contacts`, `contactsOf`; each synced Gmail message keeps its sender's address, `addr`). ↑/↓ move, ↵ or Tab pick.
+- ⌘↵ sends, in code: `POST /api/inbox/compose {source, to, cc?, bcc?, subject?, text}` → `composeInCode` in `server/inboxsync.ts` → `composeMail` / `gmailNew` in `kit/lib/inboxsync.mjs`, Gmail's `messages.send` without a thread (a new thread). Only the person's own click sends: agents get 403. Recipients are checked before Gmail is asked (each a mail address, someone in To, at most 100); line breaks never reach a header. A lost answer says "Not sure it went out" (502 with `unsure`); the panel then keeps the draft and only "Send anyway" sends again. Each attempt carries a `key`: a repeat with the same key (a double click, a retry) gets the first answer and never sends twice. Fields that are too long are refused, never cut.
+- The new thread is read in at once (`openResult`) and goes to the Archive (it is not in the Gmail inbox); a reply brings it back to the Inbox.
+- Esc closes the panel and keeps the draft on this device (`inbox:compose` in local storage); the trash button discards it.
+- No attachments yet: the existing upload path only takes a forwarded message's own files from Gmail.
+
+## Keys and ⌘K
+
+While the Inbox shows, ⌘K (the app's one palette) lists the Inbox's commands first, for the selected conversation (the list's cursor, the search's or the open thread), each with its key: Done (E), Snooze (H), Reply (R), Reply all (↵), Forward (F), Star (S), Label (L), Trash (#), Mark read/unread (U), Open in Gmail or Slack (⇧O), New mail (C), Search (/), and Go to a view or a channel. `web/inboxcommands.ts` (tests `web/inboxcommands.test.ts`): the list and the thread say what is selected (`setInboxSel`), a picked command reaches them as the `INBOX_ACT` event, and one only the open thread can run (Reply, Star, Label, Trash) opens the conversation first and runs there. In the list, U marks read or unread and ⇧O opens the conversation in its channel.
+

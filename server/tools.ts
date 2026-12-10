@@ -23,7 +23,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
@@ -415,7 +415,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // Only one card is open at a time: the new card replaces the earlier open ones. Not a card whose command waits for
         // the computer: closing it would drop the job (it runs when the computer is back, then that card closes itself).
         const older = openAsks(taskId).filter((a) => a.id !== ev.id && !waitsForComputer(a));
-        for (const a of older) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+        const evs = getEvents(taskId);
+        for (const a of older) {
+          closeAsk(taskId, a.id, 'Replaced by a newer card.');
+          if (replacedUnseen(evs, a)) patchEvent(taskId, a.id, { hidden: 'replaced' });
+        }
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
@@ -1314,46 +1318,50 @@ onLoginGrantChange((g, change) => {
     void send(g.taskId, g.state === 'active' ? (g.kind === 'card' ? `[Taskdesk: ${name} approved the card for ${sitesText(g)}. Call card_fill again now (same card, same amount, same submit).]` : `[Taskdesk: ${name} approved the login for ${sitesText(g)}. Call login_fill again now.]`) : g.kind === 'card' ? `[Taskdesk: ${name} denied the payment on ${sitesText(g)}. Do not try another way to pay.]` : `[Taskdesk: ${name} denied the login for ${sitesText(g)}. Do not try another way to sign in there.]`, 'continue', 'system');
 });
 
-/** `login_fill`, `login_otp`, `login_list`: only for people with password-manager vaults (Taskdesk's own, 1Password, Bitwarden, KeePassXC) for the server browser. */
+/** `login_fill`, `login_otp`, `login_list`: only for people with password-manager vaults (Taskdesk's own, 1Password, Bitwarden, KeePassXC); fills go into the server browser or the person's own Chrome (browser_mac through the extension). */
 function siteLoginTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
   if (!isServer() || !task0 || task0.incognito) return [];
   const person = isMultiplayer() ? (task0.owner ?? '') : '';
   if (!hasVaults(person)) return [];
+  // Only a person with a paired computer hears of browser_mac (device words: no Mac for people without one).
+  const pc = computerPlatform(task0.owner ?? null) === 'mac';
   const flowCtx = () => ({ person, taskId, taskTitle: getTask(taskId)?.title ?? taskId, name: n });
   const deps = async () => {
     const b = await import('./browser.ts');
-    return { tab: b.taskTab, fill: b.fillIn, fillCard: b.fillCardIn, onFill: (t: string, line: string) => void activity(t, 'access', line) };
+    return { tab: b.loginTab, fill: b.loginFillIn, fillCard: b.fillCardIn, onFill: (t: string, line: string) => void activity(t, 'access', line) };
   };
   const out = (r: { text: string; isError?: boolean }) => text(r.text, r.isError);
   return [
     def(
       'login_fill',
-      `Sign in on the page of your server-browser tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
+      `Sign in on the page of your tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Works in your server-browser tab${pc ? ` and in your browser_mac tab (${n}'s own Chrome on the computer, for sites that block the server browser; only a tab you opened there or one ${n}'s tab shared with this task)` : ''}. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this task has several tabs; default: the tab you used last'),
+        ...(pc ? { browser: z.enum(['server', 'computer']).optional().describe('server: your server-browser tab; computer: your browser_mac tab (Chrome on the computer). Default: the tab you used last of the two') } : {}),
         item_id: z.string().optional().describe('The item to use when several fit (from a previous answer or login_list)'),
         submit: z.boolean().optional().describe('Send the form after filling (default true)'),
         search: z.boolean().optional().describe(`true: ask ${n} for this site also when no known item fits (an on-request vault changed since its list was read)`),
         vault: z.string().optional().describe('With search: the on-request vault to ask for'),
       },
-      async (args) => out(await loginFill(flowCtx(), args, 'login', await deps())),
+      async (args) => out(await loginFill(flowCtx(), args as typeof args & { browser?: 'server' | 'computer' }, 'login', await deps())),
     ),
     def(
       'login_otp',
-      `Fill the current one-time code (TOTP) of the site's saved login (from the password manager) into the 2FA field of your tab, and send it. You never see the code. Same rules as login_fill.`,
+      `Fill the current one-time code (TOTP) of the site's saved login (from the password manager) into the 2FA field of your tab${pc ? ' (server browser or browser_mac)' : ''}, and send it. You never see the code. Same rules as login_fill.`,
       {
         reason: z.string().optional().describe(`For ${n}'s lock screen, when an approval is still needed`),
         url: z.string().optional().describe('Part of the address of the tab, when this task has several'),
+        ...(pc ? { browser: z.enum(['server', 'computer']).optional().describe('server or computer (browser_mac); default: the tab you used last of the two') } : {}),
         item_id: z.string().optional(),
         submit: z.boolean().optional().describe('Send the form after filling (default true)'),
       },
-      async (args) => out(await loginFill(flowCtx(), args, 'otp', await deps())),
+      async (args) => out(await loginFill(flowCtx(), args as typeof args & { browser?: 'server' | 'computer' }, 'otp', await deps())),
     ),
     def(
       'card_fill',
-      `Pay with a credit card from ${n}'s password manager: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac (Touch ID) for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same amount, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
+      `Pay with a credit card from ${n}'s password manager: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab${pc ? ' (only there, not in browser_mac)' : ''}, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac (Touch ID) for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same amount, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s approval: what you pay for`),
         item_id: z.string().optional().describe('The card (from card_list) when there are several'),

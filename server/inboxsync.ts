@@ -5,7 +5,7 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { fetchThread, gmailAction, mirrorAction, readable, readMail, runSync, searchMail, sendReply, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readMail, runSync, searchMail, sendReply, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
@@ -48,6 +48,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
     return kitJson(p, ['inbox-sync'], { stdin: JSON.stringify(input), timeoutMs: 110_000 });
   }
   if (input.send) return sendReply(input.send as SendInput);
+  if (input.compose) return composeMail(input.compose as ComposeInput);
   if (input.mirror) return mirrorAction(input.mirror as MirrorInput);
   if (input.mail) return readMail(input.mail as MailInput);
   if (input.gmail) return gmailAction(input.gmail as Parameters<typeof gmailAction>[0]);
@@ -224,6 +225,39 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
   } catch (e) {
     // The kit itself failed or timed out: the send may have left already.
     return { ok: false, error: `Not sure it went out (${(e as Error).message}). Check the conversation before you send again.` };
+  }
+}
+
+/** The person's New mail (C), sent as a new Gmail thread with their own connector, in code: no agent, no model call.
+ *  Only the recipients, subject and text the person typed; the route refuses agents. */
+export type ComposeFields = { to?: unknown; cc?: unknown; bcc?: unknown; subject?: unknown; text?: unknown };
+/** Fields longer than this are refused, never cut: a cut address could be another real address. */
+export const COMPOSE_MAX = { line: 4000, subject: 500, text: 50_000 };
+export function composeTooLong(f: ComposeFields): string | null {
+  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+  if (len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line) return 'Too many recipients in one field.';
+  if (len(f.subject) > COMPOSE_MAX.subject) return 'The subject is too long.';
+  if (len(f.text) > COMPOSE_MAX.text) return 'The text is too long for one mail.';
+  return null;
+}
+export function composeInput(s: InboxSource, f: ComposeFields): ComposeInput {
+  const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
+  return {
+    connector: s.connector,
+    account: s.account,
+    to: line(f.to, 4000),
+    ...(line(f.cc, 4000) ? { cc: line(f.cc, 4000) } : {}),
+    ...(line(f.bcc, 4000) ? { bcc: line(f.bcc, 4000) } : {}),
+    subject: line(f.subject, 500),
+    text: typeof f.text === 'string' ? f.text.slice(0, 50_000) : '',
+  };
+}
+export async function composeInCode(person: string | null, s: InboxSource, f: ComposeFields): Promise<ComposeResult> {
+  if (s.channel !== 'email' || !sendsInCode(s)) return { ok: false, error: 'New mail goes out through a Gmail connector.' };
+  try {
+    return (await kit(person, { compose: composeInput(s, f) })) as ComposeResult;
+  } catch (e) {
+    return { ok: false, error: `Not sure it went out (${(e as Error).message}). Check your Sent mail before you send again.` };
   }
 }
 

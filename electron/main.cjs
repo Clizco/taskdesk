@@ -40,6 +40,8 @@ const localService = require('./localservice.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
 const i18n = require('./i18n.cjs');
 const L = i18n.t;
+// The version a person sees (About, Settings): Taskdesk's X.Y.Z and the build, never the updaters' number (appversion.cjs).
+const appVersion = require('./appversion.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -518,6 +520,8 @@ ipcMain.on('app:lang', (e, lang) => {
 });
 // SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
 ipcMain.handle('update:channel', (e) => (fromTaskdesk(e) ? updater.updateChannel({ write: true }) : null));
+// Settings shows this app's version next to the server's: { version, build, label } (appversion.cjs).
+ipcMain.handle('app:version', (e) => (fromTaskdesk(e) ? appVersion.readShown(app) : null));
 ipcMain.handle('update:set-channel', (e, channel) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   return updater.setUpdateChannel(String(channel));
@@ -1262,10 +1266,10 @@ function updateNow(done = () => {}) {
   if (WIN || LINUX || (MAC && BUNDLE)) {
     if (!upd) return done('off');
     updManual = true;
-    sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
+    sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.shown?.() || upd.version() || undefined });
     void upd.now().then(
       (r) => {
-        if (r === 'restarting') sendUpdate({ where: 'windows', phase: 'restarting', version: upd.version() || undefined });
+        if (r === 'restarting') sendUpdate({ where: 'windows', phase: 'restarting', version: upd.shown?.() || upd.version() || undefined });
         else if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
         else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: L('Could not reach GitHub for the newest version.') });
         done(r);
@@ -1408,7 +1412,8 @@ function startComputer() {
 let upd = null;
 function updateLabel() {
   const s = upd?.state();
-  const v = upd?.version();
+  // The name a person reads ("0.3.3 (build 195)", updater.cjs shownOf), not the updaters' number.
+  const v = upd?.shown?.() || upd?.version();
   const key = platform.keyLabel('Shift+U');
   if (s === 'ready') return v ? L('Restart to Update to {version} ({key})', { version: v, key }) : L('Restart to Update ({key})', { key });
   if (s === 'checking') return L('Checking for Updates…');
@@ -2213,6 +2218,8 @@ function startLocalService() {
 }
 
 app.whenReady().then(async () => {
+  // About Taskdesk: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
+  app.setAboutPanelOptions(appVersion.aboutOptions(appVersion.readShown(app)));
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
   if (await offerInstall()) return;
   ejectInstallImage();
@@ -2302,7 +2309,7 @@ app.whenReady().then(async () => {
         windowsUpdateState(s, v);
       },
       onProgress: ({ received, total }) => {
-        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.version() || undefined, received, total });
+        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });
       },
     });
     menu();
@@ -2323,7 +2330,7 @@ app.whenReady().then(async () => {
         windowsUpdateState(s, v);
       },
       onProgress: ({ received, total }) => {
-        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.version() || undefined, received, total });
+        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });
       },
       notify: (version, page) => {
         if (!Notification.isSupported()) return;
