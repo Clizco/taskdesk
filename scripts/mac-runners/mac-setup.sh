@@ -14,11 +14,12 @@ if [ ! -f config.sh ]; then
 fi
 cat > job-guard.sh <<'EOF'
 #!/bin/bash
-# Runs before every job. Only trusted events from taskdeskdev/taskdesk may run here: never code from a PR.
-case "$GITHUB_REPOSITORY" in taskdeskdev/taskdesk) ;; *) echo "job-guard: repo $GITHUB_REPOSITORY not allowed"; exit 1;; esac
+# Runs before every job. Only ios.yml from master of taskdeskdev/taskdesk may run here: never code from a PR
+# or an unreviewed branch (push to master, a manual or scheduled run of master).
 case "$GITHUB_EVENT_NAME" in push|workflow_dispatch|schedule) ;; *) echo "job-guard: event $GITHUB_EVENT_NAME not allowed on this Mac"; exit 1;; esac
-if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/master ]; then echo "job-guard: push to $GITHUB_REF not allowed"; exit 1; fi
-echo "job-guard: ok ($GITHUB_EVENT_NAME $GITHUB_REF)"
+[ "$GITHUB_REF" = refs/heads/master ] || { echo "job-guard: ref $GITHUB_REF not allowed"; exit 1; }
+[ "$GITHUB_WORKFLOW_REF" = "taskdeskdev/taskdesk/.github/workflows/ios.yml@refs/heads/master" ] || { echo "job-guard: workflow $GITHUB_WORKFLOW_REF not allowed"; exit 1; }
+echo "job-guard: ok ($GITHUB_EVENT_NAME $GITHUB_WORKFLOW_REF)"
 EOF
 cat > gate.sh <<'EOF'
 #!/bin/bash

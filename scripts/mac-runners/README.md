@@ -6,8 +6,8 @@ The organization has 5 macOS runners on GitHub for all its repositories, and an 
 ## How it works
 
 - **The Mac** (`mac-setup.sh`): a self-hosted runner with the labels `td-mac` and `td-mac-<name>` in `~/ci-runner`.
-  - `job-guard.sh` (the runner's job-started hook) lets only `push` to master, `workflow_dispatch` and `schedule`
-    of this repository run. The repository is public: a job from a pull request (a fork's code) never runs on a
+  - `job-guard.sh` (the runner's job-started hook) lets only `ios.yml` from master run (`push`, `workflow_dispatch`,
+    `schedule`). The repository is public: a job from a pull request (a fork's code) never runs on a
     person's Mac.
   - `gate.sh` (launchd, every 2 min) runs the runner only on AC power, with at least 15% free memory and Xcode with an iOS
     simulator. It never
