@@ -8,16 +8,16 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
 export type StepId = 'hello' | 'use' | 'install' | 'model' | 'github' | 'computer' | 'access' | 'intro';
-/** Every step the tour knows, in its order. The first start shows only the AI setup (TOUR_STEPS, SERVER_STEPS); name
- *  and use moved to the setup agent (setupPrompt.ts), but stay known here, so an agent or an app that registers them
- *  still works. (The shortcut practice is gone; a tour file that still names it reads without it, `loadTour`.) */
+/** Every step the tour knows, in its order. The first start begins with the person's name and how they use Taskdesk
+ *  (one screen in the app: hello + use; the setup session picks its items by that), then the AI setup. (The shortcut
+ *  practice is gone; a tour file that still names it reads without it, `loadTour`.) */
 export const ALL_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro'];
-/** The first start on a computer (agents run on it): install what Taskdesk needs, the model sign-in, computer use (Mac). */
-export const TOUR_STEPS: StepId[] = ['install', 'model', 'computer', 'access'];
-/** The first start on a server (after the desktop app joined it): the model (required), GitHub (skippable), computer
+/** The first start on a computer (agents run on it): name and use, install what Taskdesk needs, the model sign-in, computer use (Mac). */
+export const TOUR_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'computer', 'access'];
+/** The first start on a server (after the desktop app joined it): name and use, the model (required), GitHub (skippable), computer
  *  use on the person's Mac, then the short tour of three cards (tasks; cards and Needs you; the phone). No install:
  *  the server's admin installs what it needs. */
-export const SERVER_STEPS: StepId[] = ['model', 'github', 'computer', 'access', 'intro'];
+export const SERVER_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
 /** Computer use: only where the Mac app can show its permissions (the desktop app on macOS). */
 export const MAC_APP_STEPS: StepId[] = ['computer', 'access'];
 export type StepState = 'open' | 'done' | 'skipped';

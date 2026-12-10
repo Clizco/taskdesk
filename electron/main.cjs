@@ -525,6 +525,14 @@ ipcMain.handle('update:set-channel', (e, channel) => {
   return updater.setUpdateChannel(String(channel));
 });
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
+// The welcome tour's "About you" step (and the end of the tour): start at login from now on. Only on the Mac does it
+// need the page: there macOS shows a notice when the item is added, and the tour says so right before. Windows (at
+// start, through Squirrel) and Linux (XDG autostart, linux.cjs) set it up quietly by themselves.
+ipcMain.handle('app:start-at-login', () => {
+  if (!MAC || !app.getPath('exe').includes('/Applications/')) return false;
+  if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true });
+  return true;
+});
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
 
@@ -2229,7 +2237,9 @@ app.whenReady().then(async () => {
       }
     } catch {}
   }
-  if (MAC && app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
+  // Mac: the app starts at login once the welcome tour said so (startAtLogin below): adding the login item makes macOS
+  // show "Login Item Added" / "App Background Activity" at once, and the tour explains it on the screen before. An app
+  // that already has the item keeps it; nothing to do here.
   // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
   // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
   if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {

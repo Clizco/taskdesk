@@ -40,6 +40,9 @@ const calls = {
   // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
   updateNow: () => ipcRenderer.invoke('update:now'),
+  // The welcome tour: start at login from now on (the Mac adds its login item here, right after the tour said macOS
+  // will show a notice; Windows and Linux have it already and answer false).
+  startAtLogin: () => ipcRenderer.invoke('app:start-at-login'),
   ...updateProgress,
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
   updateChannel: () => ipcRenderer.invoke('update:channel'),

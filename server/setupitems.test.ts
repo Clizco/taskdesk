@@ -132,12 +132,12 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.doesNotMatch(p, /Which of these should I set up now/);
     assert.match(p, /"action": "decline"/);
     assert.match(p, /No, I don't need it/);
-    assert.match(p, /more model accounts/);
+    assert.match(p, /More model accounts\*\* \(not on the checklist\)/);
     assert.match(p, /recommend Claude Code/);
     // Setup first: the question what to work on comes only at the end, as the done card's first tasks.
     assert.doesNotMatch(p, /What would you like help with first/);
     assert.match(p, /Do not ask what Alice wants to work on before the setup is through/);
-    assert.ok(p.indexOf('## Step 4: ready, what first?') > p.indexOf('## Step 2b'), 'the goal question comes after the items');
+    assert.ok(p.indexOf('## Step 4: ready, what first?') > p.indexOf('## Step 2: one item'), 'the goal question comes after the items');
     // report_done takes at most 6 next steps: the open items go into one step, not one each.
     assert.match(p, /at most 6 in all/);
     assert.doesNotMatch(p, /one "Set up <item> later" for each item/);
@@ -187,4 +187,26 @@ test('connecting a computer: the desktop app and a join, never git clone + insta
   const prompt = setupAgentPrompt({ platform: 'server', items: [mac] });
   assert.match(prompt, /read `GET \/api\/mac` before any card about/);
   assert.ok(!setupAgentPrompt({ platform: 'mac', items: [] }).includes('GET /api/mac'), 'a computer of its own has no such rule');
+});
+
+test('setup session: own server first on a computer, GitHub only for software development, notifications later', async () => {
+  const { sessionItems } = await import('./setupitems.ts');
+  const ids = (l: { id: string }[]) => l.map((i) => i.id);
+  const mac = itemsFor('mac');
+  const everyday = sessionItems(mac, { platform: 'mac', developer: false });
+  assert.deepEqual(ids(everyday.ask).slice(0, 6), ['place', 'mail', 'chrome', 'iphone', 'whatsapp', 'dictation']);
+  assert.deepEqual(ids(everyday.later), ['github', 'notify']);
+  const dev = sessionItems(mac, { platform: 'mac', developer: true });
+  assert.deepEqual(ids(dev.ask).slice(0, 3), ['place', 'github', 'mail']);
+  assert.deepEqual(ids(dev.later), ['notify']);
+  // Not answered yet: GitHub is still asked.
+  assert.ok(ids(sessionItems(mac, { platform: 'mac' }).ask).includes('github'));
+  // A server keeps its own order (model, GitHub, security, passwords, phone first).
+  const server = sessionItems(itemsFor('server'), { platform: 'server', developer: true });
+  assert.deepEqual(ids(server.ask).slice(0, 5), ['model', 'github', 'security', 'logins', 'iphone']);
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  const p = setupAgentPrompt({ platform: 'mac', items: everyday.ask, later: everyday.later, name: 'Alice' });
+  assert.match(p, /Set up the rest later.*\*\*GitHub\*\* \(id `github`\), \*\*Notifications\*\*/);
+  assert.match(p, /started on this computer only/);
+  assert.doesNotMatch(setupAgentPrompt({ platform: 'server', items: server.ask, name: 'Alice' }), /started on this computer only/);
 });

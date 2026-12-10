@@ -715,4 +715,13 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Your tasks are not lost when you move later: once you join a server they stay on this computer as private sessions (Window › Private Sessions).": "Deine Aufgaben gehen nicht verloren, wenn du später umziehst: Sobald du einem Server beitrittst, bleiben sie als private Sitzungen auf diesem Computer (Fenster › Private Sitzungen).",
   "Use this computer anyway": "Trotzdem diesen Computer nutzen",
   "Set up a server instead": "Lieber einen Server einrichten",
+  "About you": "Über dich",
+  "Hi! What should your agents call you?": "Hi! Wie sollen dich deine Agents nennen?",
+  "First name": "Vorname",
+  "And what will you use Taskdesk for? Pick one or both; the setup then suggests what fits.": "Und wofür nutzt du Taskdesk? Wähl eins oder beides, das Setup schlägt dann vor, was passt.",
+  "What will you use Taskdesk for?": "Wofür nutzt du Taskdesk?",
+  "Research, email, documents and planning.": "Recherche, E-Mails, Dokumente und Planung.",
+  "Repositories, branches and the terminal. Turns on the developer view; Settings › Features can change it.": "Repositories, Branches und das Terminal. Schaltet die Entwickleransicht ein, änderbar unter Einstellungen › Funktionen.",
+  "When you continue, macOS shows a notice that Taskdesk can run in the background. That is expected: it keeps your agents working while the window is closed.": "Wenn du weitermachst, zeigt macOS einen Hinweis, dass Taskdesk im Hintergrund laufen darf. Das ist gewollt: So arbeiten deine Agents weiter, auch wenn das Fenster zu ist.",
+  "Hi! First, a little about you.": "Hi! Zuerst ein bisschen über dich.",
 };

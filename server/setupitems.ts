@@ -375,6 +375,24 @@ const orderServer = (here: SetupItem[]) => {
   const rank = (i: SetupItem) => (SERVER_FIRST.includes(i.id) ? SERVER_FIRST.indexOf(i.id) : SERVER_FIRST.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
+/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest later" step): a notification
+ *  asks the person's own click when it is first needed. */
+export const LATER_ONLY: ItemId[] = ['notify'];
+/** The setup session's order on a computer: the own server first (we recommend one, also after a start on this computer
+ *  only), then what most people use from day one. */
+export const COMPUTER_FIRST: ItemId[] = ['place', 'github', 'mail', 'chrome', 'iphone', 'whatsapp', 'dictation'];
+
+/**
+ * What the setup session asks, in its order, and what it leaves for later: GitHub only for software development (the
+ * welcome tour's "How you use Taskdesk"; `developer` false = everyday work only, undefined = not answered: still asked).
+ */
+export function sessionItems(todo: SetupItem[], o: { platform: Platform; developer?: boolean }): { ask: SetupItem[]; later: SetupItem[] } {
+  const later = todo.filter((i) => LATER_ONLY.includes(i.id) || (i.id === 'github' && o.developer === false));
+  const rest = todo.filter((i) => !later.includes(i));
+  if (o.platform === 'server') return { ask: rest, later };
+  const rank = (i: SetupItem) => (COMPUTER_FIRST.includes(i.id) ? COMPUTER_FIRST.indexOf(i.id) : COMPUTER_FIRST.length);
+  return { ask: rest.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i), later };
+}
 export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
 
 /** What a real check found. `na`: the prerequisite is missing here (with the reason). */
