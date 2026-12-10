@@ -2915,36 +2915,6 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-ch-email { background: #c5221f; } .ib-ch-slack { background: #4a154b; } .ib-ch-telegram { background: #229ed9; } .ib-ch-whatsapp { background: #1f9d48; }
 .ib-ch-linkedin { background: #0a66c2; } .ib-ch-discord { background: #5865f2; } .ib-ch-teams { background: #4b53bc; } .ib-ch-sms { background: #57534e; } .ib-ch-x { background: #1c1917; }
 .ib-list { flex: 1; overflow-y: auto; padding: 4px 0 16px; }
-.ib-group { position: sticky; top: 0; z-index: 1; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-faint); padding: 14px 22px 6px; letter-spacing: 0.02em; text-transform: uppercase; background: var(--bg); }
-/* Rows: one thin line each, like Superhuman (logo · sender · pill · subject — summary · time). */
-.ib-row { position: relative; display: grid; grid-template-columns: 18px minmax(120px, 190px) minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 40px; padding: 0 20px 0 22px; cursor: pointer; }
-.ib-row:hover { background: var(--surface-hover); }
-/* Done or snooze, like Superhuman: the row slides left and fades, then folds up and the rows below move up. */
-.ib-row-wrap.leaving { pointer-events: none; }
-.ib-row-wrap.leaving .ib-row { animation: ib-leave 200ms cubic-bezier(0.4, 0, 0.2, 1) forwards; overflow: hidden; }
-@keyframes ib-leave {
-  0% { opacity: 1; transform: translateX(0); height: 40px; }
-  50% { opacity: 0; transform: translateX(-48px); height: 40px; }
-  100% { opacity: 0; transform: translateX(-48px); height: 0; }
-}
-@media (prefers-reduced-motion: reduce) { .ib-row-wrap.leaving .ib-row { animation: none; } }
-.ib-row.sel { background: var(--surface-hover); }
-.ib-row.sel::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--action); }
-.ib-row .ib-ch.small { width: 18px; height: 18px; }
-.ib-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-size: var(--fs-sm); }
-.ib-row.unread .ib-who { color: var(--ink); font-weight: 650; }
-.ib-row.unread::before { content: ""; position: absolute; left: 9px; top: 17px; width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
-.ib-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; font-size: var(--fs-sm); }
-.ib-subj { flex: 0 1 auto; max-width: 55%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-.ib-row.unread .ib-subj { font-weight: 600; }
-.ib-pv { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); }
-.ib-time { width: 56px; text-align: right; white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.ib-row.unread .ib-time { color: var(--ink-muted); }
-.ib-acts { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; background: var(--surface-hover); padding-left: 8px; }
-.ib-row:hover .ib-acts { display: flex; }
-.ib-row:hover .ib-time { visibility: hidden; }
-.ib-acts .icon-btn { width: 28px; height: 28px; }
-.ib-acts svg { width: 15px; height: 15px; }
 .ib-spark { color: var(--info); opacity: 0.85; }
 .ib-tag { flex: none; font-size: var(--fs-2xs); font-weight: 600; padding: 1px 7px; border-radius: 999px; line-height: 16px; white-space: nowrap; }
 .ib-tag.draft { background: var(--info-soft); color: var(--info); }

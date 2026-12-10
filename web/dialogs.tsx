@@ -24,7 +24,7 @@ import { englishOf, serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 const inElectron = navigator.userAgent.includes('Electron');
 
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
-const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|[⌘⇧⌥⌃]+,|esc)$/;
+const KEY = /^(?:[⌘⇧⌥⌃]*(?:[A-Z0-9↵↑↓\\`?]|Tab)|[⌘⇧⌥⌃]+,|esc)$/;
 export function keycaps(text: string): ReactNode {
   if (text === '/') return <kbd>/</kbd>;
   return text.split(/\s+/).filter(Boolean).map((part, i) => {
@@ -62,6 +62,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
     ['J / K', 'Next / previous conversation'],
+    ['Tab / ⇧Tab', 'Next / previous split (the tabs: Important, Other, …)'],
     ['/', 'Search every conversation and your mailbox (Esc closes)'],
     ['↵', 'Open the conversation'],
     ['⌘↵', 'Send the draft'],

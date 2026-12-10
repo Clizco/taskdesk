@@ -11,6 +11,7 @@ import { DE_UNDO } from './undo.ts';
 import { DE_SERVER } from './server.ts';
 import { DE_LOAD } from './load.ts';
 import { DE_SLACK } from './slack.ts';
+import { DE_INBOXSPLIT } from './inboxsplit.ts';
 
 export const PARTS: Record<string, Record<string, string>> = {
   app: DE_APP,
@@ -25,4 +26,5 @@ export const PARTS: Record<string, Record<string, string>> = {
   server: DE_SERVER,
   load: DE_LOAD,
   slack: DE_SLACK,
+  inboxsplit: DE_INBOXSPLIT,
 };

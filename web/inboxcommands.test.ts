@@ -12,7 +12,7 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
   const sources = [src("g", "email", "google-a"), src("s", "slack", "slack-a")];
   const c = inboxCommands({ thread: thread({ unread: true }), open: true, starred: true, sources });
   const keyed = Object.fromEntries(c.filter((x) => x.keys).map((x) => [x.act, x.keys]));
-  assert.deepEqual(keyed, { done: "E", snooze: "H", reply: "R", all: "↵", forward: "F", star: "S", label: "L", trash: "#", read: "U", open: "⇧O", compose: "C" });
+  assert.deepEqual(keyed, { done: "E", snooze: "H", reply: "R", all: "↵", forward: "F", star: "S", label: "L", trash: "#", ask: "A", read: "U", open: "⇧O", compose: "C" });
   assert.equal(c.find((x) => x.act === "star")?.label, "Unstar");
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Gmail");
   assert.ok(!c.some((x) => x.act === "search"), "no search inside a thread");
@@ -22,7 +22,7 @@ test("a mail: every command with its key, star or unstar, read or unread, Open i
 test("Slack: no mail-only commands; no Gmail channel: no New mail; nothing selected: only the list's", () => {
   const sources = [src("s", "slack", "slack-a")];
   const c = inboxCommands({ thread: thread({ source: "s", url: "https://x.slack.com/a" }), open: false, sources });
-  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "unread", "open", "search"]);
+  assert.deepEqual(c.filter((x) => x.keys).map((x) => x.act), ["done", "snooze", "reply", "ask", "unread", "open", "search"]);
   assert.equal(c.find((x) => x.act === "open")?.label, "Open in Slack");
   const none = inboxCommands({ thread: null, open: false, sources: [src("g", "email", "google-a")] });
   assert.deepEqual(none.map((x) => x.act), ["compose", "search", "view:inbox", "view:done", "view:snoozed", "view:channels"]);
@@ -35,4 +35,18 @@ test("queueAct / takeAct: only for that thread, waits until ready, once", () => 
   assert.equal(takeAct("t1", () => false), null, "labels not read yet");
   assert.equal(takeAct("t1"), "star");
   assert.equal(takeAct("t1"), null);
+});
+
+test("inboxCommands: the split tabs in the list (Tab, ⇧Tab, each split, edit) and a split from the search", () => {
+  const sources = [src("g", "email", "google-a")];
+  const c = inboxCommands({ thread: null, open: false, sources, splits: [{ id: "important", name: "Important" }, { id: "other", name: "Other" }], query: "from:github.com" });
+  const acts = c.map((x) => x.act);
+  for (const a of ["splits:search", "splits:next", "splits:prev", "split:important", "split:other", "splits:edit"]) assert.ok(acts.includes(a as never), a);
+  assert.equal(c.find((x) => x.act === "splits:next")?.keys, "Tab");
+  assert.equal(c.find((x) => x.act === "splits:prev")?.keys, "⇧Tab");
+  // The open thread does not list them; one split has no Tab.
+  const open = inboxCommands({ thread: null, open: true, sources, splits: [{ id: "other", name: "Other" }] }).map((x) => x.act);
+  assert.ok(!open.some((a) => a.startsWith("split")));
+  const one = inboxCommands({ thread: null, open: false, sources, splits: [{ id: "other", name: "Other" }] }).map((x) => x.act);
+  assert.ok(!one.includes("splits:next"));
 });

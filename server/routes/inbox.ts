@@ -12,6 +12,7 @@
 //                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
+//   POST   /api/inbox/splits                   { splits } the person's split inbox tabs (web/inboxsplits.ts; null: the defaults; person only)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -37,7 +38,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { threadOfTask, addSource, autoOf, rulesOf, setRules, setSplits, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -265,12 +266,22 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', splits: d.splits ?? null, auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
+      }
+      if (parts[2] === 'splits' && parts.length === 3 && method === 'POST') {
+        // The tabs are how the person reads their Inbox: only their own click changes them.
+        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the Inbox splits.' });
+        const body = await readBody(req);
+        try {
+          return json(res, 200, { splits: setSplits(person, body.splits ?? null) });
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message });
+        }
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
         // The person or any of their agents (the person's choice: agents do everything a person can).

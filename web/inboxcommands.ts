@@ -23,6 +23,7 @@ export type InboxAct =
   | "read"
   | "unread"
   | "open"
+  | "ask"
   | "compose"
   | "search"
   | "view:inbox"
@@ -30,7 +31,13 @@ export type InboxAct =
   | "view:snoozed"
   | "view:channels"
   | "source:all"
-  | `source:${string}`;
+  | `source:${string}`
+  // Split inbox (inboxsplits.ts): one split, the next or previous one (Tab, ⇧Tab), a split from the search, edit them.
+  | `split:${string}`
+  | "splits:next"
+  | "splits:prev"
+  | "splits:search"
+  | "splits:edit";
 
 /** What the Inbox has selected now: the conversation (list cursor or open thread) and what it knows of it. */
 export type InboxSel = {
@@ -40,6 +47,10 @@ export type InboxSel = {
   /** Its Gmail labels are known (the open thread read them): star and labels work; null in the list. */
   starred?: boolean | null;
   sources: InboxSource[];
+  /** The list's split tabs (Inbox view only), with their shown names. */
+  splits?: { id: string; name: string }[];
+  /** The search typed in the list (a split can be made of it). */
+  query?: string;
 };
 
 /** The channel the Inbox list is filtered to (its kept `inbox:source`), New mail's default sender. */
@@ -67,7 +78,7 @@ export function takeAct(id: string, ready: (a: InboxAct) => boolean = () => true
   return a;
 }
 /** Acts only the open thread can run (the list opens the conversation first). */
-export const THREAD_ACTS: ReadonlySet<InboxAct> = new Set(["reply", "all", "forward", "star", "label", "trash"]);
+export const THREAD_ACTS: ReadonlySet<InboxAct> = new Set(["reply", "all", "forward", "star", "label", "trash", "ask"]);
 
 export type InboxCommand = { act: InboxAct; label: string; keys?: string; hint?: string };
 
@@ -91,11 +102,18 @@ export function inboxCommands(s: InboxSel | null): InboxCommand[] {
     if (mail) c("star", s.starred ? t("Unstar") : t("Star"), "S");
     if (mail) c("label", t("Label"), "L");
     if (mail) c("trash", t("Move to the trash"), "#");
+    c("ask", t("Ask its agent"), "A");
     c(th.unread ? "read" : "unread", th.unread ? t("Mark read") : t("Mark unread"), "U");
     if (th.url) c("open", src?.channel === "email" ? t("Open in Gmail") : t("Open in {channel}", { channel: via }), "⇧O");
   }
   if (s.sources.some((x) => x.channel === "email" && !!x.connector)) out.push({ act: "compose", label: t("New mail"), keys: "C" });
   if (!s.open) out.push({ act: "search", label: t("Search the Inbox"), keys: "/" });
+  if (!s.open && s.query) out.push({ act: "splits:search", label: t("Make a split from this search"), hint: s.query.slice(0, 60) });
+  if (!s.open && s.splits) {
+    if (s.splits.length > 1) out.push({ act: "splits:next", label: t("Next split"), keys: "Tab" }, { act: "splits:prev", label: t("Previous split"), keys: "⇧Tab" });
+    for (const x of s.splits) out.push({ act: `split:${x.id}`, label: t("Go to the split {name}", { name: x.name }) });
+    out.push({ act: "splits:edit", label: t("Edit splits: add, rename, reorder, remove") });
+  }
   out.push({ act: "view:inbox", label: t("Go to the Inbox") }, { act: "view:done", label: t("Go to the Archive") }, { act: "view:snoozed", label: t("Go to Later") }, { act: "view:channels", label: t("Go to Channels and style") });
   if (s.sources.length > 1) {
     out.push({ act: "source:all", label: t("Go to all channels") });

@@ -19,6 +19,7 @@ import { DATA_DIR, broadcast } from './store.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
+import { cleanSplits, type InboxSplit } from '../web/inboxsplits.ts';
 
 const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'inbox.json') : path.join(DATA_DIR, 'inbox.json'));
 const cache = new Map<string, InboxData>();
@@ -36,7 +37,7 @@ export function readInbox(person: string | null): InboxData {
   let data: InboxData = { sources: [], threads: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}), ...(Array.isArray(raw.splits) && raw.splits.length ? { splits: raw.splits } : {}) };
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -120,6 +121,18 @@ export function setRules(person: string | null, text: unknown): string {
   data.rules = v || undefined;
   save(person, data);
   return v;
+}
+
+// ---- Split inbox ----
+
+/** The person's own split tabs (web/inboxsplits.ts): checked by `cleanSplits`; null or [] goes back to the defaults. */
+export function setSplits(person: string | null, v: unknown): InboxSplit[] | null {
+  const data = readInbox(person);
+  const next = v === null || (Array.isArray(v) && !v.length) ? null : cleanSplits(v);
+  if (next) data.splits = next;
+  else delete data.splits;
+  save(person, data);
+  return next;
 }
 
 // ---- One session per conversation ----
