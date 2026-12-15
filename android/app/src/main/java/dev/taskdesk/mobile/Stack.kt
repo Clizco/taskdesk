@@ -18,11 +18,18 @@ object Stacks {
     fun openStack(events: List<ChatEvent>): ChatEvent? =
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }
 
-    /** The waiting cards in the order the person goes through them; skipped ones at the end, in skip order. */
+    /** A card with a question of the person the agent has not answered yet (server/cardqa.ts): it waits at the end of
+     *  the queue and comes back with the answer. */
+    fun asking(c: StackCard): Boolean = c.qa.orEmpty().any { it.a == null }
+
+    /** The waiting cards in the order the person goes through them: the stack's order, the skipped ones after them (in
+     *  skip order), and last the ones with an open question (in the stack's order). */
     fun queue(cards: List<StackCard>, skipped: List<String> = emptyList()): List<String> {
-        val wait = cards.filter(::waiting).map { it.id }
+        val waitCards = cards.filter(::waiting)
+        val askingIds = waitCards.filter(::asking).map { it.id }
+        val wait = waitCards.map { it.id }.filter { it !in askingIds }
         val later = skipped.filter { it in wait }
-        return wait.filter { it !in later } + later
+        return wait.filter { it !in later } + later + askingIds
     }
 
     fun current(cards: List<StackCard>, skipped: List<String> = emptyList(), at: String? = null): StackCard? {

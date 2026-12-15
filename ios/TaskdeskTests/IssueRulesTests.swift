@@ -61,14 +61,21 @@ final class IssueRulesTests: XCTestCase {
     func testSharedDisplayCases() throws {
         let url = try XCTUnwrap(Bundle(for: IssueRulesTests.self).url(forResource: "issues.cases", withExtension: "json"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let rows = try XCTUnwrap(root["rows"] as? [[String: Any]]).map { r in
+        func rowsOf(_ a: Any?) throws -> [Issue] { try XCTUnwrap(a as? [[String: Any]]).map { r in
             Issue(id: r["n"] as! String, key: r["n"] as! String, text: r["text"] as! String, status: r["status"] as! String, priority: r["priority"] as! Int,
                   labels: r["labels"] as! [String], group: r["group"] as? String, assignee: r["assignee"] as? String, creator: "me", due: r["due"] as? String,
                   order: (r["order"] as! NSNumber).doubleValue, doneAt: nil, at: (r["at"] as! NSNumber).doubleValue, updatedAt: (r["updatedAt"] as! NSNumber).doubleValue)
-        }
+        } }
+        let rows = try rowsOf(root["rows"])
         for c in try XCTUnwrap(root["ordering"] as? [[String: Any]]) {
             let o = try XCTUnwrap(IssueRules.OrderBy(rawValue: c["order"] as! String))
             XCTAssertEqual(rows.sorted(by: IssueRules.sorter(o, desc: c["dir"] as? String == "desc")).map(\.id).joined(), c["expect"] as? String, "\(c)")
+        }
+        let due = try XCTUnwrap(root["dueOrdering"] as? [String: Any])
+        let dueRows = try rowsOf(due["rows"])
+        for c in try XCTUnwrap(due["ordering"] as? [[String: Any]]) {
+            let o = try XCTUnwrap(IssueRules.OrderBy(rawValue: c["order"] as! String))
+            XCTAssertEqual(dueRows.sorted(by: IssueRules.sorter(o, desc: c["dir"] as? String == "desc")).map(\.id).joined(), c["expect"] as? String, "due times \(c)")
         }
         let x = try XCTUnwrap(root["ctx"] as? [String: Any])
         let ctx = IssueRules.GroupCtx(me: x["me"] as! String, people: x["people"] as! [String], groups: x["groups"] as! [String], labels: x["labels"] as! [String])
@@ -79,6 +86,12 @@ final class IssueRulesTests: XCTestCase {
                 .map { "\($0.key == IssueRules.noLabel ? "-" : $0.key):\($0.items.map(\.id).joined())" }
             XCTAssertEqual(got, c["expect"] as? [String], "\(c)")
         }
+        let names = try XCTUnwrap(root["names"] as? [String: Any])
+        let named = (names["titles"] as! [String]).enumerated().map { k, t in issue("n\(k)", "todo", nil, text: t) }
+        XCTAssertEqual(named.sorted(by: IssueRules.sorter(.title)).map(\.text), names["titleOrder"] as? [String], "titles A to Z")
+        let labelCtx = IssueRules.GroupCtx(me: "", people: [], groups: [], labels: names["labels"] as! [String])
+        let labelKeys = IssueRules.groupIssues([], .label, labelCtx, cmp, empty: true).map { $0.key == IssueRules.noLabel ? "-" : $0.key }
+        XCTAssertEqual(labelKeys, names["labelOrder"] as? [String], "label groups A to Z")
         let d = try XCTUnwrap(root["defaults"] as? [String: Any])
         XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: false).rawValue, d["list"] as? String)
         XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: true).rawValue, d["board"] as? String)

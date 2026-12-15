@@ -2,14 +2,16 @@
 // and Send while recording or transcribing sends the text once it is ready. Older voice messages show as a voice bubble
 // ("Transcribing…", then the text). See web/voice.ts, web/voicetext.ts and server/voice.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, type VoiceMeta } from "./api.ts";
+import { watchDictationEdits } from "./dictlearn.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
-import { clearError, dropWorking, errorOf, previewOf, watch as watchDictation, working } from "./voicetext.ts";
+import { clearError, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
-/** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Dictation),
+/** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
  *  or voice input turned off (`off`: no mic). Apple Speech in the desktop app on a Mac counts as ready even when the
  *  service has no speech to text. */
 type SpeechState = "ready" | "setup" | "off";
@@ -90,7 +92,7 @@ function useVoiceAvailable(): SpeechState {
 
 export type Voice = {
   available: boolean;
-  /** Speech to text is not set up yet: the mic leads to Settings › Dictation. */
+  /** Speech to text is not set up yet: the mic leads to Settings › Voice. */
   setup: boolean;
   recording: boolean;
   started: number;
@@ -161,6 +163,8 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     rec.current = r;
     try {
       await r.start();
+      // Cancelled or stopped while the mic opened: the recorder closed it again.
+      if (rec.current !== r) return;
       setStarted(r.started);
       setRecording(true);
       if (canLive) {
@@ -179,8 +183,9 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
           .catch(() => {});
       }
     } catch (e) {
-      rec.current = null;
       r.cancel();
+      if (rec.current !== r) return;
+      rec.current = null;
       void stopLive();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
@@ -192,11 +197,12 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     const heardLive = liveRef.current.trim();
     liveRef.current = "";
     setLive("");
-    await stopLive();
+    // Stop the mic and queue this recording now, even if its live recognizer is slow to exit.
+    const liveStopped = stopLive();
     if (!r) return null;
     const out = await r.stop();
     if (!out.heard && !heardLive) return null;
-    return out.seconds >= 0.5 ? { ...out, live: heardLive || undefined } : null;
+    return out.seconds >= 0.5 ? { ...out, live: heardLive || undefined, liveStopped } : null;
   }, [stopLive]);
   const cancel = useCallback(() => {
     rec.current?.cancel();
@@ -233,8 +239,9 @@ export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
-/** The mic in the box's bar: starts a voice message. */
-export function VoiceMic({ voice }: { voice: Voice }) {
+/** The mic in the box's bar: starts a voice message. `onStart`: what must happen first, e.g. the closed reply box
+ *  opens (and takes the focus) so one click on its mic dictates, no click into the field first (#24). */
+export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => void }) {
   const tr = useT();
   if (voice.setup && !voice.recording)
     return (
@@ -243,7 +250,7 @@ export function VoiceMic({ voice }: { voice: Voice }) {
         className="voice-mic voice-setup"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => (location.hash = "#/settings/voice")}
-        tip={tr("Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Dictation")}
+        tip={tr("Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Voice")}
         label={tr("Set up speech to text")}
       >
         <I.mic />
@@ -256,7 +263,10 @@ export function VoiceMic({ voice }: { voice: Voice }) {
       className="voice-mic"
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => void voice.start()}
+      onClick={() => {
+        onStart?.();
+        void voice.start();
+      }}
       tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit · ⌃⌥R")}
       label={tr("Dictate")}
     >
@@ -297,7 +307,7 @@ export function VoiceBar({ voice }: { voice: Voice }) {
   );
 }
 
-/** The live waveform of a recording (the reply box's recording bar, Settings › Dictation › Test). */
+/** The live waveform of a recording (the reply box's recording bar, Settings › Voice › Test). */
 export function Bars({ levels }: { levels: number[] }) {
   const shown = levels.slice(-72);
   return (
@@ -359,7 +369,7 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
   return (
     <span className="voice-still" aria-hidden="true">
       {bars.map((b, i) => (
-        <i key={i} className={done > 0 && i / bars.length < done ? "played" : undefined} style={{ height: `${Math.round(b * 100)}%` }} />
+        <i key={i} className={done > 0 && i / bars.length < done ? "vbar played" : "vbar"} style={{ height: `${Math.round(b * 100)}%` }} />
       ))}
     </span>
   );
@@ -481,6 +491,30 @@ export function useDictation(box: string): { working: number; preview: string; e
   return { working: working(box), preview: previewOf(box), error: errorOf(box) };
 }
 
+/** Put dictated words at the cursor in New task or Reply, or append them when the box is unfocused. */
+export function useDictationBox(box: string, ref: React.RefObject<HTMLTextAreaElement | null>, setText: React.Dispatch<React.SetStateAction<string>>) {
+  useEffect(() => {
+    let stopLearn: (() => void) | undefined;
+    const off = showBox(box, (said) => {
+      const el = ref.current;
+      const value = el?.value ?? "";
+      const at = el && document.activeElement === el ? el.selectionStart : null;
+      const { text, caret } = insertAt(value, at ?? value.length, said);
+      // Commit the text and advance the selection before another result reads the same cursor.
+      flushSync(() => setText((cur) => (cur === value ? text : insertAt(cur, at ?? cur.length, said).text)));
+      if (!el || ref.current !== el || el.value !== text) return;
+      if (document.activeElement === el) el.setSelectionRange(caret, caret);
+      stopLearn?.();
+      stopLearn = watchDictationEdits(el, caret - said.length, said, (words) => void api.speechLearn(words).catch(() => {}));
+    });
+    return () => {
+      stopLearn?.();
+      off();
+    };
+  }, [box, ref, setText]);
+  return useDictation(box);
+}
+
 /** The pill in the box's bottom row while its dictated text is being written down: × drops it, "Transcribing…";
  *  the send button next to it sends the text once it is ready. Or why it failed. */
 export function DictationState({ box }: { box: string }) {
@@ -501,8 +535,7 @@ export function DictationState({ box }: { box: string }) {
       <IconButton size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => dropWorking(box)} label={tr("Drop the dictated text")}>
         <I.close />
       </IconButton>
-      <span className="spin" aria-hidden="true" />
-      <span className="voice-pill-text">{tr("Transcribing…")}</span>
+      <span className="voice-pill-text td-shimmer-text">{tr("Transcribing…")}</span>
     </div>
   );
 }

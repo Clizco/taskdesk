@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,11 +45,13 @@ import dev.taskdesk.mobile.api.StackCard
 import dev.taskdesk.mobile.tr
 
 /** What the stack's card does: a pick (with its note and the items left out; `failed` brings the card back when the
- *  server refuses it), and taking a decision back (or asking the agent to, once it runs). */
+ *  server refuses it), taking a decision back (or asking the agent to, once it runs), and a question on the card or
+ *  one of its options (`index` null: the whole card; `done` says whether the server took it). */
 class StackActions(
     val pick: (stack: ChatEvent, card: StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) -> Unit,
     val undo: (stack: ChatEvent, card: StackCard) -> Unit,
     val openUrl: (String) -> Unit,
+    val ask: (stack: ChatEvent, card: StackCard, text: String, index: Int?, done: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
 )
 
 @Composable
@@ -75,7 +80,9 @@ fun StackStateTag(state: String) {
 
 /** The decision stack's waiting card at the end of the chat: one card at a time (docs/cards.md "Decision stack"). A tap
  *  on an option picks it and the next card shows at once; a swipe left (or Skip) decides it later, a swipe right (or
- *  Back) shows the card before; the header's Overview lists every card with its state. */
+ *  Back) shows the card before; the header's Overview lists every card with its state. "?" next to an option (or Ask
+ *  for the whole card) sends a question: the card waits at the end of the queue and comes back with the answer, shown
+ *  inside it (CardQA.kt), while the person goes on with the next card. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StackDockCard(stack: ChatEvent, a: StackActions) {
@@ -88,16 +95,45 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     var note by rememberSaveable(stack.id) { mutableStateOf("") }
     var noteOpen by rememberSaveable(stack.id) { mutableStateOf(false) }
     var leftOut by rememberSaveable(stack.id) { mutableStateOf(listOf<Int>()) }
-    val card = Stacks.current(cards, skipped, at)
-    LaunchedEffect(card?.id) { note = ""; noteOpen = false; leftOut = emptyList(); plain = false }
+    // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
+    var pin by rememberSaveable(stack.id) { mutableStateOf<String?>(null) }
+    // The question field of an option, by index; null closed.
+    var asking by rememberSaveable(stack.id) { mutableStateOf<Int?>(null) }
+    // "Asked about x. It comes back with the answer.", shown on the next card (`first`: the card it was asked on).
+    var info by rememberSaveable(stack.id) { mutableStateOf<Pair<String, String>?>(null) }
+    val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
+    val card = Stacks.current(cards, skipped, at ?: pinned)
+    LaunchedEffect(card?.id, card?.state) { if (card != null && Stacks.waiting(card) && card.id != pin) pin = card.id }
+    LaunchedEffect(card?.id) { note = ""; noteOpen = false; leftOut = emptyList(); plain = false; asking = null }
+    // The last waiting card was picked: the card says the answers go to the agent instead of staying as it was until
+    // the server's update takes the stack away, so a tap on the last card never looks lost (web/Stack.tsx). It holds the
+    // waiting cards at the pick; a stack whose waiting cards differ from them and is not empty (the agent brought one
+    // back, a pick was undone) shows the cards again.
+    var finishing by remember(stack.id) { mutableStateOf<List<String>?>(null) }
+    val waitingIds = cards.filter { Stacks.waiting(it) }.map { it.id }
+    LaunchedEffect(waitingIds) { finishing?.let { at0 -> if (waitingIds != at0 && waitingIds.isNotEmpty()) finishing = null } }
 
     fun skip() {
         val c = card ?: return
         val next = Stacks.next(cards, skipped.filter { it != c.id } + c.id, c.id)
         if (Stacks.waiting(c)) skipped = skipped.filter { it != c.id } + c.id
         at = next
+        if (next == null) pin = null
     }
     fun back() { at = Stacks.previous(cards, card?.id) ?: card?.id }
+    /** A question on the card (`index` null) or one of its options: it goes to the agent, and the person goes on with
+     *  the next card; this one comes back with the answer (Stacks.queue). */
+    fun ask(text: String, index: Int?) {
+        val c = card ?: return
+        a.ask(stack, c, text, index) { ok ->
+            if (!ok) return@ask
+            val next = if (Stacks.waiting(c)) Stacks.next(cards, skipped, c.id) else null
+            if (next != null && next != c.id) {
+                info = c.id to tr("Asked about {card}. It comes back with the answer.", "card" to c.id)
+                at = next
+            } else info = null
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(1.dp, p.line, RoundedCornerShape(12.dp))
@@ -124,11 +160,16 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                     Modifier.size(14.dp).background(stateColor(c.state), RoundedCornerShape(3.dp))
                         .border(if (cur) 2.dp else 0.5.dp, if (cur) p.ink else p.line, RoundedCornerShape(3.dp))
                         .clickable(onClickLabel = c.id + ": " + tr(Stacks.word(c.state))) { overview = false; at = c.id },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // A card with an open question: a small dot in its square.
+                    if (Stacks.asking(c)) Box(Modifier.size(5.dp).background(p.ink, RoundedCornerShape(50)))
+                }
             }
         }
         when {
             overview -> StackOverview(cards) { id -> overview = false; at = id }
+            finishing != null -> ShimmerText(tr("All decided. Sending your answers to the agent…"), Modifier.padding(vertical = 6.dp))
             card == null -> Text(tr("Every card is decided. The agent works on them; their state shows in the overview."), color = p.inkMuted, style = MaterialTheme.typography.bodyMedium)
             else -> {
                 val waits = Stacks.waiting(card)
@@ -140,11 +181,15 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                 if (waits && card.changed != null) Banner("↻ " + tr("Changed by the agent") + (card.changed.why?.let { ": $it" } ?: ""), p.bubble)
                 val blocked = Stacks.waitsFor(cards, card)
                 if (blocked.isNotEmpty()) Banner("⏸ " + tr("Waits for {ids}. You can still decide it now.", "ids" to blocked.joinToString(", ")), p.bubble)
+                if (Stacks.asking(card)) Banner("? " + tr("Your question is with the agent. The answer shows here; decide the other cards meanwhile."), p.info.copy(alpha = 0.12f))
+                info?.let { (from, text) -> if (card.id != from) Banner(text, p.bubble) }
                 Markdown(card.question, card = true)
                 card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+                card.media?.takeIf { it.isNotEmpty() }?.let { MediaList(it, card.captions) }
                 card.links.orEmpty().forEach { l ->
                     Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { a.openUrl(l.url) }.padding(vertical = 2.dp))
                 }
+                QuestionThread(card.qa, null)
                 card.items?.takeIf { it.isNotEmpty() }?.let { items ->
                     Column {
                         items.forEachIndexed { i, it ->
@@ -162,25 +207,32 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                             if (k > 0) Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
                             val first = k == 0
                             Row(
-                                Modifier.fillMaxWidth().background(if (first) p.ink else p.surface).clickable {
+                                Modifier.fillMaxWidth().background(if (first) p.ink else p.surface).clickable(enabled = finishing == null) {
                                     val n = note.trim().ifEmpty { null }
                                     val out = leftOut
                                     val next = Stacks.next(cards, skipped, card.id)
+                                    val last = next == null || next == card.id
+                                    if (last) finishing = waitingIds
                                     skipped = skipped - card.id
-                                    at = if (next != card.id) next else null
-                                    a.pick(stack, card, k, n, out) { at = card.id }
-                                }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    at = if (!last) next else null
+                                    if (at == null) pin = null
+                                    a.pick(stack, card, k, n, out) { finishing = null; at = card.id }
+                                }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (note.isNotBlank()) tr("{label} + note", "label" to o.label) else o.label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink)
+                                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                    Text(if (note.isNotBlank()) tr("{label} + instructions", "label" to o.label) else o.label, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink)
                                     o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
                                 }
                                 if (first) Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, color = p.onInk.copy(alpha = 0.72f))
+                                IconButton(onClick = { asking = if (asking == k) null else k }) {
+                                    Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+                                }
                             }
+                            if (asking == k) AskField(onSend = { ask(it, k) }, onClose = { asking = null }, key = stack.id + ":" + card.id + ":" + k)
+                            QuestionThread(card.qa, k)
                         }
                     }
-                    if (noteOpen) OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("A note with your pick (optional)")) }, maxLines = 4)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(card.decision?.let { tr("Your answer: {label}", "label" to it.label) } ?: tr(Stacks.word(card.state)), color = p.ink, style = MaterialTheme.typography.bodyMedium)
@@ -191,11 +243,23 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                         }
                     }
                 }
+                // Custom Instructions (web Stack.tsx, ⌘I there): Send gives them to the agent now, a pick takes them along.
+                // Closing empties the field, so no hidden text goes with a pick (the options say "+ instructions" while it has text).
+                if (noteOpen) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(
+                        note, { note = it }, Modifier.fillMaxWidth(),
+                        placeholder = { Text(if (waits) tr("Send instructions or pick an option to attach them") else tr("Write instructions")) }, maxLines = 4,
+                    )
+                    OutlinedButton(onClick = {
+                        val text = note.trim()
+                        if (text.isNotEmpty()) { note = ""; noteOpen = false; ask(text, null) }
+                    }, enabled = note.isNotBlank()) { Text(tr("Send instructions")) }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { plain = !plain }) { Text(if (plain) tr("Hide plain words") else tr("Plain words")) }
+                    TextButton(onClick = { if (noteOpen) note = ""; noteOpen = !noteOpen }) { Text(tr("Custom Instructions")) }
                     TextButton(onClick = ::skip) { Text(tr("Skip")) }
                     TextButton(onClick = ::back) { Text(tr("Back")) }
-                    if (waits && !noteOpen) TextButton(onClick = { noteOpen = true }) { Text(tr("Note")) }
                 }
             }
         }

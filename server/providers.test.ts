@@ -28,14 +28,15 @@ test('a model offered by several providers keeps the default provider', () => {
   assert.equal(inferProvider('shared/model', 'claude', providers), 'claude');
 });
 
-test('Antigravity runs on other places only when moved there (not Codex), and keeps an empty "default model" entry', async () => {
+test('Antigravity and Codex run on other places only when moved there, and keep an empty "default model" entry', async () => {
   const { elsewhereProblem, runsElsewhere, KINDS, engineOf } = await import('./providers.ts');
   const agy: Provider = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
   const codex: Provider = { id: 'codex', kind: 'codex', name: 'OpenAI Codex', models: [''] };
   assert.equal(engineOf(agy), 'antigravity');
   assert.equal(elsewhereProblem(agy, 'Build box', 'This Mac', true), null);
   assert.equal(runsElsewhere(agy), false);
-  assert.match(elsewhereProblem(codex, 'Build box', 'This Mac', true) ?? '', /runs only on This Mac/);
+  assert.equal(elsewhereProblem(codex, 'Build box', 'This Mac', true), null);
+  assert.equal(runsElsewhere(codex), false);
   assert.deepEqual(KINDS.antigravity.models, ['']);
   assert.equal(KINDS.antigravity.keyOptional, true);
 });
@@ -207,4 +208,12 @@ test('catalogExisting returns only lightweight provider summaries without endpoi
     { id: 'gw', kind: 'anthropic', name: 'Gateway' },
     { id: 'kiro', kind: 'acp', name: 'Kiro', agent: 'kiro' },
   ]);
+});
+
+test('tierModelsFor: OpenRouter without a list of its own gets the open models of the week, never a Claude name', async () => {
+  const { tierModelsFor } = await import('./providers.ts');
+  const { openModel } = await import('./openmodels.ts');
+  const t = await tierModelsFor({ id: 'or-empty', kind: 'openrouter', name: 'OpenRouter', models: [] }, null);
+  assert.deepEqual(t, { strong: openModel('best'), fast: openModel('cheap') });
+  assert.ok(t.fast && !/sonnet|haiku|opus/.test(t.fast));
 });

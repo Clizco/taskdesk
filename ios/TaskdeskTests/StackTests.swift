@@ -8,14 +8,17 @@ final class StackTests: XCTestCase {
     struct StackData: Decodable { var title: String; var cards: [StackCard] }
     struct Case: Decodable {
         var name: String; var fn: String; var skipped: [String]?; var at: String?; var from: String?; var card: String?
+        /// A case may bring its own stack instead of the shared one.
+        var stack: StackData?
         var events: [ChatEvent]?; var want: Want
     }
-    /// `want` is a text, a list of texts, null or an object of numbers.
+    /// `want` is a text, a list of texts, a yes or no, null or an object of numbers.
     enum Want: Decodable, Equatable {
-        case none, text(String), list([String]), numbers([String: Int])
+        case none, text(String), list([String]), bool(Bool), numbers([String: Int])
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
             if c.decodeNil() { self = .none }
+            else if let b = try? c.decode(Bool.self) { self = .bool(b) }
             else if let s = try? c.decode(String.self) { self = .text(s) }
             else if let l = try? c.decode([String].self) { self = .list(l) }
             else { self = .numbers(try c.decode([String: Int].self)) }
@@ -25,10 +28,10 @@ final class StackTests: XCTestCase {
     func testCases() throws {
         let url = try XCTUnwrap(Bundle(for: StackTests.self).url(forResource: "stack.cases", withExtension: "json"))
         let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
-        let cards = file.stack.cards
         XCTAssertGreaterThanOrEqual(file.cases.count, 20)
         let text = { (s: String?) -> Want in s.map(Want.text) ?? .none }
         for c in file.cases {
+            let cards = (c.stack ?? file.stack).cards
             let card = cards.first { $0.id == c.card }
             let got: Want
             switch c.fn {
@@ -44,6 +47,7 @@ final class StackTests: XCTestCase {
                 let p = Stacks.position(cards, c.card ?? "")
                 got = .numbers(["n": p.n, "of": p.of])
             case "stackLine": got = .text(Stacks.line(cards))
+            case "askingCard": got = .bool(Stacks.asking(try XCTUnwrap(card, c.name)))
             case "undoKind": got = text(Stacks.undoKind(try XCTUnwrap(card, c.name)))
             case "openStackOf": got = text(Stacks.openStack(c.events ?? [])?.id)
             default: XCTFail("unknown fn \(c.fn)"); continue

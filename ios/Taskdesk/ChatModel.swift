@@ -306,6 +306,7 @@ final class ChatModel: ObservableObject {
         }
         do {
             // Only once the model has the server's chat: an etag of its own (a copy from the cache has none).
+            let cacheRound = ChatCache.round
             let got = try await api.events(taskId, etag: loaded && !events.isEmpty ? etag : nil)
             // A newer load started meanwhile: its answer counts, not this older one.
             guard gen == generation else { return }
@@ -335,7 +336,8 @@ final class ChatModel: ObservableObject {
                 live.settle(list, loadStarted: started)
             }
             VoiceOutbox.shared.settle(taskId: taskId, events: list)
-            ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt)
+            // A server switch or Disconnect (ChatCache.clear) ran meanwhile: the old server's chat is not cached again.
+            if ChatCache.current(cacheRound) { ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt) }
             if error != nil { error = nil }
             if loadError != nil { loadError = nil }
         } catch {
@@ -487,6 +489,8 @@ final class ChatModel: ObservableObject {
         for (i, e) in events.enumerated() {
             if isReply(e), !held.isEmpty { rows += held; held = [] }
             if picks.contains(e.id), e.queued != true { continue }
+            // A question on a card (CardQA.swift): the card shows it with its answer, not a bubble.
+            if e.kind == "user", e.cardQ != nil, e.queued != true { continue }
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.swift).
             if e.kind == "tool", Plan.tools.contains(e.name ?? "") { continue }
             guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }
@@ -561,6 +565,8 @@ final class ChatLayout {
     var cardTop: CGFloat = 0
     var bottomY: CGFloat = 0
     var spinnerNear = false
+    /// The chat is scrolled to its very bottom (ChatScroll.atBottom; TaskDetailView.setAtEnd keeps it).
+    var atEnd = true
     /// Earlier pages load only after the chat first scrolled to its newest part (not while it lays out at the top).
     var pagingReady = false
     /// While earlier messages load: the row that was at the top, so the chat stays on it.
@@ -569,11 +575,9 @@ final class ChatLayout {
     /// Where the visible chat ends (the top of the reply box).
     var sightLine: CGFloat { viewHeight - insetHeight - 4 }
 
-    /// The person is at the newest part of the chat (its end, or the open card's top is in sight): new messages
-    /// scroll into view. Scrolled up to read older ones, the chat stays where it is.
-    func atNewest(card: Bool) -> Bool {
-        bottomY < sightLine + 160 || (card && cardTop < sightLine)
-    }
+    /// The person is at the very bottom of the chat: new messages scroll into view. Scrolled up even a little (to
+    /// read an older message, or the open card), the chat stays where it is (web/chatscroll.ts).
+    func atNewest(card: Bool) -> Bool { atEnd }
 }
 
 /// Builds its content again when `object` changes, and only that part of the screen (the composer observes the

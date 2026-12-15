@@ -22,7 +22,7 @@ import org.junit.Test
 class StackRuleTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val file = json.parseToJsonElement(javaClass.classLoader!!.getResource("stack.cases.json")!!.readText()).jsonObject
-    private val cards = json.decodeFromJsonElement(ListSerializer(StackCard.serializer()), file["stack"]!!.jsonObject["cards"]!!)
+    private val shared = json.decodeFromJsonElement(ListSerializer(StackCard.serializer()), file["stack"]!!.jsonObject["cards"]!!)
 
     private fun text(s: String?): JsonElement = if (s == null) JsonNull else JsonPrimitive(s)
     private fun list(l: List<String>): JsonElement = JsonArray(l.map { JsonPrimitive(it) })
@@ -36,6 +36,8 @@ class StackRuleTest {
         for (c in cases) {
             val o = c.jsonObject
             val name = o["name"]!!.jsonPrimitive.content
+            // A case may bring its own stack (questions on cards); else the file's shared one.
+            val cards = o["stack"]?.let { json.decodeFromJsonElement(ListSerializer(StackCard.serializer()), it.jsonObject["cards"]!!) } ?: shared
             val card = str(o["card"])?.let { id -> cards.first { it.id == id } }
             val skipped = strs(o["skipped"])
             val got: JsonElement = when (val fn = o["fn"]!!.jsonPrimitive.content) {
@@ -50,6 +52,7 @@ class StackRuleTest {
                 "positionOf" -> Stacks.position(cards, card!!.id).let { (n, of) -> buildJsonObject { put("n", n); put("of", of) } }
                 "stackLine" -> text(Stacks.line(cards))
                 "undoKind" -> text(Stacks.undoKind(card!!))
+                "askingCard" -> JsonPrimitive(Stacks.asking(card!!))
                 "openStackOf" -> text(Stacks.openStack(json.decodeFromJsonElement(ListSerializer(ChatEvent.serializer()), o["events"]!!))?.id)
                 else -> error("unknown fn $fn")
             }

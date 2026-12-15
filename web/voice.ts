@@ -3,7 +3,15 @@
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
 
-export type Recording = { wav: Blob; seconds: number; heard: boolean; /** live on-device preview heard while recording */ live?: string };
+export type Recording = {
+  wav: Blob;
+  seconds: number;
+  heard: boolean;
+  /** Live on-device preview heard while recording. */
+  live?: string;
+  /** Apple Speech can start its final pass once the live recognizer has exited. */
+  liveStopped?: Promise<void>;
+};
 
 /** Float samples (any rate) downsampled to 16 kHz mono 16-bit PCM. */
 export function downsamplePcm16(samples: Float32Array, rate: number): Int16Array {
@@ -57,6 +65,7 @@ export class Recorder {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private node: ScriptProcessorNode | null = null;
+  private closed = false;
   private chunks: Float32Array[] = [];
   private pcmPending: Float32Array[] = [];
   private pcmSamples = 0;
@@ -76,10 +85,12 @@ export class Recorder {
   }
 
   async start(): Promise<void> {
-    // Settings › Dictation › Microphone: the first connected microphone of this device's order (web/mics.ts).
+    // Settings › Voice › Microphone: the first connected microphone of this device's order (web/mics.ts).
     const order = loadOrder();
     const chosen = order.length ? firstMic(order, await navigator.mediaDevices.enumerateDevices().catch(() => [])).deviceId : null;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(chosen ? { deviceId: { ideal: chosen } } : {}) } });
+    // Cancelled or stopped while it opened (a headset takes a second, the browser may still ask): it must not stay on.
+    if (this.closed) return this.close();
     this.ctx = new AudioContext();
     const src = this.ctx.createMediaStreamSource(this.stream);
     // ScriptProcessor: deprecated but everywhere, and no worklet file to serve.
@@ -141,6 +152,7 @@ export class Recorder {
   }
 
   private close() {
+    this.closed = true;
     this.node?.disconnect();
     if (this.node) this.node.onaudioprocess = null;
     this.stream?.getTracks().forEach((t) => t.stop());

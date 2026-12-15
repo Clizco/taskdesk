@@ -12,6 +12,7 @@ import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
+import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, SkeletonRows } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -23,7 +24,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -105,9 +106,10 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const field = useRef<HTMLInputElement>(null);
-  const q = value.trim().toLowerCase();
-  const shown = tags.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 12);
-  const fresh = q && !tags.some((t) => t.name.toLowerCase() === q) ? value.trim() : null;
+  const cancelled = useRef(false);
+  const q = fold(value.trim());
+  const shown = tags.filter((t) => hasFolded(t.name, q)).slice(0, 12);
+  const fresh = q && !tags.some((t) => fold(t.name) === q) ? value.trim() : null;
   const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
   const pick = (n: string) => {
     onPick(n);
@@ -131,14 +133,19 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
             aria-activedescendant={listOpen && rows[hi] ? `${listId}-${hi}` : undefined}
             aria-autocomplete="list"
             aria-label={tr("Add a tag")}
-            onFocus={() => setOpen(true)}
-            onBlur={() => (setOpen(false), value.trim() && pick(value.trim()))}
+            onFocus={() => { cancelled.current = false; setOpen(true); }}
+            onBlur={() => {
+              const skip = cancelled.current;
+              cancelled.current = false;
+              setOpen(false);
+              if (!skip && value.trim()) pick(value.trim());
+            }}
             onChange={(e) => (onChange(e.target.value), setHi(0), setOpen(true))}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
               else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
               else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
-              else if (e.key === "Escape") (e.stopPropagation(), onChange(""), (e.target as HTMLInputElement).blur());
+              else if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; onChange(""); (e.target as HTMLInputElement).blur(); }
             }}
           />
         </span>
@@ -549,6 +556,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   useEffect(() => {
     const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
       // to the defaults; V, F and D as on the page, also with the focus inside it (Esc: Radix closes it). Not while one
       // of its dropdowns is open or the focus is in a field.
@@ -609,7 +617,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
       if (k === "f") return take(), setWho(nextWho);
-      if (k === "d" || k === "o") return take(), setOrderOpen((o) => !o);
+      if (k === "d") return take(), setOrderOpen((o) => !o);
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
@@ -657,12 +665,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   /** A drop on a board grouped by status, priority, label or group: the card takes the column's value (a label column
    *  swaps the label it came from); inside its own column it only moves under Ordering › Manual. */
   const dropInCol = (i: Issue, col: string, before: string | null) => {
-    const list = (cols.find((c) => c.id === col)?.items ?? []).filter((x) => x.id !== i.id);
+    const column = cols.find((c) => c.id === col);
+    const list = (column?.items ?? []).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
     const prev = list[at - 1]?.order;
     const next = list[at]?.order;
     const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
-    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col);
+    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col, column?.target.kind === "label" ? column.target.label : col);
     if (!f) {
       if (orderBy !== "manual") return flash(tr("To drag into your own order, pick Display › Ordering › Manual · D"));
       return void edit(i, { order: ord });
@@ -1095,6 +1104,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               disabled={importing}
               onSelect={() => {
                 setImporting(true);
+                // The menu closes on the click: the toast says it runs (Linear can take a few seconds).
+                flash(tr("Importing from Linear…"));
                 api.importLinear().then(
                   (r) => {
                     setImporting(false);
@@ -1123,7 +1134,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         ))}
         {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
         </div>
-        <NewGroup onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
+        <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
       <div className="is-body">
@@ -1261,7 +1272,7 @@ function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: (
   );
 }
 
-function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) => void; onError: (m: string) => void; multi: boolean }) {
+function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; onDone: (g: IssueGroup | null) => void; onError: (m: string) => void; multi: boolean }) {
   const tr = useT();
   const [on, setOn] = useState(false);
   const [name, setName] = useState("");
@@ -1276,6 +1287,8 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
     setOn(false);
     setName("");
     if (!n) return onDone(null);
+    const existing = existingGroup(groups, n);
+    if (existing) return onDone(existing);
     undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(onDone, (e: Error) => onError(e.message));
   };
   return (
@@ -1288,6 +1301,7 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") {
           // Handled here: the app must not also take this Enter (it would open a reply box behind this page).
           e.preventDefault();
@@ -1323,6 +1337,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         aria-label={tr("New to-do")}
         aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
             go(e.metaKey || e.ctrlKey ? "agent" : e.shiftKey ? "me" : "backlog");
@@ -1545,16 +1560,21 @@ function Detail({
                 onBlur={(e) => {
                   setNewGroup(false);
                   const n = e.target.value.trim();
-                  if (n)
-                    undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(
-                      (ng) => {
-                        onReload();
-                        void onEdit({ group: ng.id });
-                      },
-                      (err: Error) => flash(err.message),
-                    );
+                  if (n) {
+                    const existing = existingGroup(data.groups, n);
+                    if (existing) void onEdit({ group: existing.id });
+                    else
+                      undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(
+                        (ng) => {
+                          onReload();
+                          void onEdit({ group: ng.id });
+                        },
+                        (err: Error) => flash(err.message),
+                      );
+                  }
                 }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
                     e.stopPropagation();
@@ -1617,12 +1637,12 @@ function Detail({
             <>
               <div className="is-session-head">
                 <Avatar who="agent" people={data.people} task={task} />
-                {tr("Agent session")}
+                {tr("Agent chat")}
                 <AgentState task={task} />
               </div>
               <p>{task.now?.text && (task.busy || task.status === "working") ? serverText(task.now.text) : serverText(task.title)}</p>
               <Button size="sm" onClick={() => onOpenTask(task)}>
-                {tr("Open the session")}
+                {tr("Open the chat")}
               </Button>
             </>
           ) : i.status === "done" || i.status === "canceled" ? (
@@ -1630,7 +1650,7 @@ function Detail({
               <div className="is-session-head">{tr(STATUS_NAMES[i.status])}</div>
               {task && (
                 <Button size="sm" onClick={() => onOpenTask(task)}>
-                  {tr("Open its session")}
+                  {tr("Open its chat")}
                 </Button>
               )}
             </>
