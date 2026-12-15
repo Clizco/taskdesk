@@ -456,7 +456,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
                     </span>
                     {k === 0 && !/recommend/i.test(o.label) && <span className="dock-rec">{tr("Recommended")}</span>}
                   </button>
-                  <ExplainBtn n={k + 1} keys what="option" asked={!!card.qa?.some((q) => q.option === k)} onExplain={() => setAsking((a) => (a === k ? null : k))} />
+                  <ExplainBtn n={k + 1} keys what="option" label={o.label} asked={!!card.qa?.some((q) => q.option === k)} onExplain={() => setAsking((a) => (a === k ? null : k))} />
                 </div>
                 {asking === k && <AskField onSend={(text) => void ask(text, k)} onClose={() => setAsking(null)} />}
                 <QuestionThread qa={card.qa} option={k} />
